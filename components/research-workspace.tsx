@@ -778,10 +778,12 @@ function Reader({
   >({});
   const [translating, setTranslating] = useState('');
   const [translationError, setTranslationError] = useState('');
-  const [question, setQuestion] = useState('');
-  const [answer, setAnswer] = useState('');
+  type ChatMessage = { role: 'user' | 'assistant'; content: string };
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [draft, setDraft] = useState('');
   const [asking, setAsking] = useState(false);
   const [askError, setAskError] = useState('');
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
   const lifecycle = useRef<AbortController | null>(null);
   useEffect(() => {
     lifecycle.current = new AbortController();
@@ -833,17 +835,18 @@ function Reader({
       return;
     }
     if (!text.trim() || asking) return;
-    setQuestion(text);
-    setAsking(true);
+    const history = messages.map(({ role, content }) => ({ role, content }));
+    setMessages((prev) => [...prev, { role: 'user', content: text }]);
+    setDraft('');
     setAskError('');
-    setAnswer('');
+    setAsking(true);
     try {
       const data = await request<{ text: string }>(
         '/api/assist',
-        { question: text, paper, sections: content?.sections || [], config },
+        { question: text, messages: history, paper, sections: content?.sections || [], config },
         lifecycle.current?.signal,
       );
-      setAnswer(data.text);
+      setMessages((prev) => [...prev, { role: 'assistant', content: data.text }]);
     } catch (e) {
       if (!lifecycle.current?.signal.aborted)
         setAskError(e instanceof Error ? e.message : '问答失败');
@@ -851,6 +854,9 @@ function Reader({
       setAsking(false);
     }
   }
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages.length, asking]);
   function passage(id: string, heading: string, text: string) {
     return (
       <section className="reading-passage" id={`passage-${id}`} key={id}>
@@ -878,10 +884,10 @@ function Reader({
       </section>
     );
   }
-  const answerMarkdown = linkAnswerCitations(
-    answer,
-    new Set(['A', ...(content?.sections.map((section) => section.id) || [])]),
-  );
+  const validCitationIds = new Set([
+    'A',
+    ...(content?.sections.map((section) => section.id) || []),
+  ]);
   function openCitation(id: string) {
     setTab(id === 'A' ? 'abstract' : 'full');
     setTimeout(
@@ -1011,92 +1017,120 @@ function Reader({
                 <ArrowRight size={16} />
               </button>
             )}
-            <p className="qa-intro">带着一个具体问题，读得更深入。</p>
-            <div className="suggested-questions">
-              {[
-                '用中文概括这篇论文的研究问题和主要贡献',
-                '解释作者的方法，并指出理解它需要的前置知识',
-                '这篇论文有哪些局限？哪些结论还需要实验验证？',
-              ].map((q) => (
-                <button key={q} disabled={asking} onClick={() => void ask(q)}>
-                  {q}
-                  <ArrowRight size={14} />
-                </button>
-              ))}
-            </div>
-            <form
-              className="question-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void ask(question);
-              }}
-            >
-              <textarea
-                aria-label="向论文提问"
-                placeholder="这篇论文解决了什么问题？"
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                maxLength={2000}
-              />
-              <button
-                className="primary-button"
-                disabled={asking || !question.trim()}
-                type="submit"
-              >
-                {asking ? (
-                  <Loader2 size={16} className="spin" />
-                ) : (
-                  <Send size={16} />
-                )}
-                提问
-              </button>
-            </form>
-            {asking && (
-              <p className="qa-pending" role="status">
-                正在结合论文内容整理回答…
-              </p>
-            )}
-            {askError && (
-              <p className="inline-error" role="alert">
-                {askError}
-              </p>
-            )}
-            {answer && (
-              <div className="assistant-answer">
-                <span>
-                  <Sparkles size={15} />
-                  阅读助手
-                </span>
-                <div className="answer-markdown">
-                  <ReactMarkdown
-                    remarkPlugins={[remarkGfm]}
-                    components={{
-                      a: ({ href, children }) => {
-                        const citation = href?.match(/^#citation-(A|S\d+)$/)?.[1];
-                        return citation ? (
-                          <button
-                            type="button"
-                            className="citation-link"
-                            onClick={() => openCitation(citation)}
-                          >
-                            {children}
-                          </button>
-                        ) : (
-                          <a href={href} target="_blank" rel="noreferrer">
-                            {children}
-                          </a>
-                        );
-                      },
-                    }}
-                  >
-                    {answerMarkdown}
-                  </ReactMarkdown>
+            {messages.length === 0 && (
+              <>
+                <p className="qa-intro">
+                  带着一个问题开始，可以多轮追问，越问越深入。
+                </p>
+                <div className="suggested-questions">
+                  {[
+                    '用中文概括这篇论文的研究问题和主要贡献',
+                    '解释作者的方法，并指出理解它需要的前置知识',
+                    '这篇论文有哪些局限？哪些结论还需要实验验证？',
+                  ].map((q) => (
+                    <button key={q} disabled={asking} onClick={() => void ask(q)}>
+                      {q}
+                      <ArrowRight size={14} />
+                    </button>
+                  ))}
                 </div>
-                <small>
-                  回答中的 [A] 指摘要，[S数字] 指正文段落。请对照原文核查。
-                </small>
-              </div>
+              </>
             )}
+            <div className="qa-messages">
+              {messages.map((m, index) =>
+                m.role === 'user' ? (
+                  <div className="qa-message user" key={index}>
+                    {m.content}
+                  </div>
+                ) : (
+                  <div className="assistant-answer" key={index}>
+                    <span>
+                      <Sparkles size={15} />
+                      阅读助手
+                    </span>
+                    <div className="answer-markdown">
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        components={{
+                          a: ({ href, children }) => {
+                            const citation = href?.match(
+                              /^#citation-(A|S\d+)$/,
+                            )?.[1];
+                            return citation ? (
+                              <button
+                                type="button"
+                                className="citation-link"
+                                onClick={() => openCitation(citation)}
+                              >
+                                {children}
+                              </button>
+                            ) : (
+                              <a href={href} target="_blank" rel="noreferrer">
+                                {children}
+                              </a>
+                            );
+                          },
+                        }}
+                      >
+                        {linkAnswerCitations(m.content, validCitationIds)}
+                      </ReactMarkdown>
+                    </div>
+                  </div>
+                ),
+              )}
+              {asking && (
+                <div className="qa-thinking" aria-live="polite">
+                  <Loader2 size={14} className="spin" />
+                  正在结合论文内容整理回答…
+                </div>
+              )}
+              <div ref={chatEndRef} className="qa-chat-end" />
+            </div>
+            <div className="qa-footer">
+              {askError && (
+                <p className="inline-error" role="alert">
+                  {askError}
+                </p>
+              )}
+              <form
+                className="question-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void ask(draft);
+                }}
+              >
+                <textarea
+                  aria-label="向论文提问"
+                  placeholder="继续提问…（Enter 发送，Shift+Enter 换行）"
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === 'Enter' &&
+                      !e.shiftKey &&
+                      draft.trim() &&
+                      !asking
+                    ) {
+                      e.preventDefault();
+                      void ask(draft);
+                    }
+                  }}
+                  maxLength={2000}
+                />
+                <button
+                  className="primary-button"
+                  disabled={asking || !draft.trim()}
+                  type="submit"
+                >
+                  {asking ? (
+                    <Loader2 size={16} className="spin" />
+                  ) : (
+                    <Send size={16} />
+                  )}
+                  发送
+                </button>
+              </form>
+            </div>
           </div>
         </TabsContent>
       </Tabs>

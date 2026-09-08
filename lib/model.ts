@@ -20,13 +20,14 @@ export function modelConfig(raw: unknown): ModelConfig {
   if (typeof model !== 'string' || !/^[a-zA-Z0-9_.:/-]{1,100}$/.test(model)) throw new AppError('模型名称格式有误。');
   return { provider, apiKey: String(c.apiKey || '').trim(), model, ...(provider === 'custom' ? { baseUrl } : {}) };
 }
-export async function complete(config: ModelConfig, system: string, user: string, signal?: AbortSignal) {
+export type ChatMessage = { role: 'user' | 'assistant'; content: string };
+export async function complete(config: ModelConfig, system: string, user: string, signal?: AbortSignal, history: ChatMessage[] = []) {
   config = modelConfig(config);
   const provider = getModelProvider(config.provider);
   if (!config.apiKey) throw new AppError(`请先在模型设置中输入 ${provider.keyLabel}。`, 401);
   const baseUrl = config.baseUrl || provider.baseUrl;
   if (!/^https?:\/\/.+/.test(baseUrl)) throw new AppError('自定义接口地址格式有误，需为 http(s) 网址。', 400);
-  const response = await remote(`${baseUrl}/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: config.model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], stream: false, max_tokens: 4096, ...(config.provider === 'deepseek' ? { thinking: { type: 'disabled' } } : {}) }), signal }, 90_000);
+  const response = await remote(`${baseUrl}/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: config.model, messages: [{ role: 'system', content: system }, ...history.map((h) => ({ role: h.role, content: h.content })), { role: 'user', content: user }], stream: false, max_tokens: 4096, ...(config.provider === 'deepseek' ? { thinking: { type: 'disabled' } } : {}) }), signal }, 90_000);
   if (!response.ok) {
     await response.body?.cancel();
     if (response.status === 401 || response.status === 403) throw new AppError('模型密钥无效或无权限，请检查模型设置。', 401);
