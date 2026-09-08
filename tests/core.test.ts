@@ -6,6 +6,15 @@ import { extractContent } from '../lib/paper-content.ts';
 import { selectEvidence } from '../lib/evidence.ts';
 import { modelConfig, complete } from '../lib/model.ts';
 import { body, AppError } from '../lib/http.ts';
+import { linkAnswerCitations } from '../lib/answer-markdown.ts';
+
+test('Assistant markdown links only citations backed by available evidence', () => {
+  const markdown = '**结论** [A]\n\n1. 有依据 [S2]\n2. 无依据 [S9]';
+  assert.equal(
+    linkAnswerCitations(markdown, new Set(['A', 'S2'])),
+    '**结论** [[A]](#citation-A)\n\n1. 有依据 [[S2]](#citation-S2)\n2. 无依据 [S9]',
+  );
+});
 
 const feed = `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/"><opensearch:totalResults>1</opensearch:totalResults><entry><id>http://arxiv.org/abs/2609.05364v1</id><title>A &amp; B</title><summary>A real\n abstract.</summary><published>2026-09-04T17:08:51Z</published><updated>2026-09-04T17:08:51Z</updated><author><name>Alice</name></author><category term="cs.AI"/></entry></feed>`;
 test('Atom parser preserves IDs, entities, singleton authors and real dates', () => { const { papers, total } = parseFeed(feed); assert.equal(total,1); assert.equal(papers[0].title,'A & B'); assert.equal(papers[0].id,'2609.05364v1'); assert.deepEqual(papers[0].authors,['Alice']); assert.equal(papers[0].abstract,'A real abstract.'); assert.equal(papers[0].url,'https://arxiv.org/abs/2609.05364v1'); });
