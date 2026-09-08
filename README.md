@@ -21,7 +21,7 @@ npm run build
 
 ## 用户流程
 
-1. 输入中文方向或英文关键词，也可点击推荐研究方向。
+1. 输入中文方向或英文关键词，也可点击推荐研究方向；搜索框下方可切换「arXiv 论文」或「豆包联网」。豆包模式适合新闻、产品、生活等非学术主题。
 2. 选择时间范围和排序，点击「开始调研」。默认按首次提交日期降序排列。
 3. 检查实际检索式、论文发表日期与数据获取时间。结果支持分页。
 4. 点击论文，查看英文摘要。点击「译成中文」保留原文并展示中文对照。
@@ -59,7 +59,7 @@ flowchart LR
 
 四个接口均为同源 JSON POST，请求和响应不缓存到 HTTP 中间层：
 
-- `/api/search`：`{query, sort, period, start, config?}`。`sort` 为 `submittedDate` / `relevance`；`period` 为 `all` / `7` / `30` / `90` / `365`；每页 10 篇。
+- `/api/search`：`{query, source?, sort, period, start, config?}`。`source` 为 `arxiv`（默认）或 `doubao`；豆包模式使用服务器环境变量 `DOUBAO_SEARCH_API_KEY`，返回网页结果并复用阅读、翻译、问答面板。
 - `/api/paper`：`{id}`。返回文本段落、来源、是否有 HTML 以及是否截断。
 - `/api/translate`：`{text, config?}`。返回译文和服务提供方。
 - `/api/assist`：`{question, paper, sections, config}`。返回中文回答和发送给模型的段落编号。

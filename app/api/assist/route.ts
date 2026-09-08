@@ -7,7 +7,7 @@ export async function POST(request: Request) { try {
  const input = await body(request); const question = string(input.question, '问题', 2000); const config = modelConfig(input.config);
  if (!config.apiKey) throw new AppError('请先在模型设置中输入所选服务商的 API Key。', 401);
  const paper = input.paper as Record<string, unknown> | undefined;
- if (!paper || typeof paper !== 'object' || !validId(string(paper.id, '论文编号', 40))) throw new AppError('论文信息无效。');
+ if (!paper || typeof paper !== 'object' || (paper.source !== 'web' && !validId(string(paper.id, '论文编号', 40)))) throw new AppError('论文信息无效。');
  const title = string(paper.title, '论文标题', 1500); const abstract = string(paper.abstract, '摘要', 16000);
  if (input.sections !== undefined && (!Array.isArray(input.sections) || input.sections.length > 150)) throw new AppError('正文格式无效。');
  const sections: Section[] = (input.sections as unknown[] || []).map(value => { if (!value || typeof value !== 'object') throw new AppError('正文格式无效。'); const s = value as Record<string, unknown>; const id = string(s.id, '段落编号', 10); if (!/^S\d+$/.test(id)) throw new AppError('段落编号无效。'); return { id, heading: string(s.heading, '段落标题', 200), text: string(s.text, '正文段落', 3000) }; });

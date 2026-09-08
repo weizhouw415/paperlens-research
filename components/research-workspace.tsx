@@ -142,6 +142,7 @@ export default function ResearchWorkspace() {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('submittedDate');
   const [period, setPeriod] = useState('all');
+  const [source, setSource] = useState<'arxiv' | 'doubao'>('arxiv');
   const [result, setResult] = useState<SearchResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -188,7 +189,7 @@ export default function ResearchWorkspace() {
       try {
         const data = await request<SearchResult>(
           '/api/search',
-          { query: text, sort, period, start, config },
+          { query: text, sort, period, start, config, source },
           ctrl.signal,
         );
         if (id !== latestSearch.current) return;
@@ -213,7 +214,7 @@ export default function ResearchWorkspace() {
         if (id === latestSearch.current) setLoading(false);
       }
     },
-    [sort, period, config],
+    [sort, period, config, source],
   );
 
   useEffect(() => () => searchAbort.current?.abort(), []);
@@ -376,11 +377,9 @@ export default function ResearchWorkspace() {
               </button>
             </div>
             <div className="search-options">
-              <span>
-                <span className="live-dot" /> arXiv
-              </span>
+              <Choice value={source} onChange={(v) => setSource(v as 'arxiv' | 'doubao')} label="搜索来源" options={[["arxiv", "arXiv 论文"], ["doubao", "豆包联网"]]} />
               <span className="option-divider" />
-              <Choice
+              {source === 'arxiv' && <Choice
                 value={period}
                 onChange={setPeriod}
                 label="发表时间范围"
@@ -391,8 +390,8 @@ export default function ResearchWorkspace() {
                   ['90', '最近 3 个月'],
                   ['365', '最近 1 年'],
                 ]}
-              />
-              <Choice
+              />}
+              {source === 'arxiv' && <Choice
                 value={sort}
                 onChange={setSort}
                 label="排序方式"
@@ -400,7 +399,7 @@ export default function ResearchWorkspace() {
                   ['submittedDate', '最新发表优先'],
                   ['relevance', '相关性优先'],
                 ]}
-              />
+              />}
               <span className="search-hint">更改筛选后重新检索</span>
             </div>
           </form>
@@ -422,7 +421,7 @@ export default function ResearchWorkspace() {
               <h2>{result ? '检索结果' : '从这里开始探索'}</h2>
               {result && (
                 <span className="count">
-                  {result.total.toLocaleString()} 篇
+              {result.total.toLocaleString()} {result.source === 'doubao' ? '条' : '篇'}
                 </span>
               )}
             </div>
@@ -467,13 +466,11 @@ export default function ResearchWorkspace() {
                         <span className="paper-number">
                           {String(result.start + index + 1).padStart(2, '0')}
                         </span>
-                        <span className="category-tag">
-                          {paper.categories[0]}
-                        </span>
+                        <span className="category-tag">{paper.source === 'web' ? '网页' : paper.categories[0]}</span>
                         <span className="meta-date">
                           {paper.published.slice(0, 10)}
                         </span>
-                        <span className="preprint">预印本</span>
+                        <span className="preprint">{paper.source === 'web' ? paper.authors[0] : '预印本'}</span>
                       </div>
                       <button
                         className="paper-title"
@@ -490,7 +487,7 @@ export default function ResearchWorkspace() {
                       </p>
                       <p className="paper-abstract">{paper.abstract}</p>
                       <div className="paper-footer">
-                        <span>arXiv:{paper.id}</span>
+                        <span>{paper.source === 'web' ? '豆包联网' : `arXiv:${paper.id}`}</span>
                         <div>
                           <a
                             href={paper.pdfUrl}
@@ -536,8 +533,8 @@ export default function ResearchWorkspace() {
             ) : (
               <div className="empty-result">
                 <Search size={35} />
-                <h3>这个方向还没有找到论文</h3>
-                <p>试试更简短的英文关键词，或扩大发表时间范围。</p>
+                <h3>{result.source === 'doubao' ? '没有找到网页结果' : '这个方向还没有找到论文'}</h3>
+                <p>{result.source === 'doubao' ? '试试换一种说法或补充关键词。' : '试试更简短的英文关键词，或扩大发表时间范围。'}</p>
               </div>
             )
           ) : (
@@ -787,13 +784,14 @@ function Reader({
   const lifecycle = useRef<AbortController | null>(null);
   useEffect(() => {
     lifecycle.current = new AbortController();
+    if (paper.content) setContent(paper.content);
     void loadContent();
     return () => lifecycle.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function loadContent() {
-    if (content || contentLoading) return;
+    if (content || contentLoading || paper.source === 'web') return;
     setContentLoading(true);
     setContentError('');
     try {
@@ -969,7 +967,7 @@ function Reader({
           ) : content?.available ? (
             <>
               <div className="content-source">
-                正文来源：arXiv HTML · {content.sections.length}{' '}
+                正文来源：{paper.source === 'web' ? '豆包联网网页' : 'arXiv HTML'} · {content.sections.length}{' '}
                 个文本段（图表请参阅 PDF）
                 {content.truncated && (
                   <p>正文较长，目前载入部分内容；完整内容请查看 PDF。</p>
