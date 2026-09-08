@@ -1,0 +1,93 @@
+# PaperLens · 论文调研与辅助阅读 Agent
+
+一个可运行的中文论文研究工作台：输入研究方向，检索 arXiv 新论文，点击查看摘要与可用正文，按段翻译，并基于论文证据提问。
+
+## 快速启动
+
+需要 Node.js 22.13+（直接运行 TypeScript 测试建议 22.18+）。
+
+```bash
+npm install
+npm run dev
+```
+
+打开终端输出的本地地址。基本搜索、阅读、翻译无需模型密钥。点击右上角「模型设置」，填写自己的 DeepSeek API Key，启用模型检索规划、学术翻译和论文问答。密钥只存在当前页面内存，刷新会清除，不写入浏览器存储、数据库或源码。
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+
+## 用户流程
+
+1. 输入中文方向或英文关键词，也可点击推荐研究方向。
+2. 选择时间范围和排序，点击「开始调研」。默认按首次提交日期降序排列。
+3. 检查实际检索式、论文发表日期与数据获取时间。结果支持分页。
+4. 点击论文，查看英文摘要。点击「译成中文」保留原文并展示中文对照。
+5. 「论文正文」读取 arXiv HTML 中的段落。没有 HTML 或读取失败时提供 PDF/论文主页入口。
+6. 「问论文」支持研究问题、贡献、方法及局限解释。回答引用 [A]（摘要）和 [S数字]（正文），点击引用回到原段落。
+
+## Agent 系统设计
+
+采用可替换工具与轻量任务编排，各职责模块按需执行：
+
+```mermaid
+flowchart LR
+  U[研究方向] --> P[Research Planner\n模型关键词规划 / 术语映射与翻译]
+  P --> S[Search Tool\narXiv 查询 / 时间筛选 / 分页]
+  S --> F[前端论文列表]
+  F --> R[Reader Tool\nHTML 解析 / PDF 入口]
+  R --> T[Translation Agent\n按段学术翻译 / 基础翻译]
+  R --> E[Evidence Retriever\n段落切分与词法检索]
+  E --> A[Reading Agent\n依据来源回答并给出段落编号]
+  A --> C[引用跳转到原文]
+```
+
+| 模块 | 实现 | 职责 |
+|---|---|---|
+| 前端 | React、TypeScript、Shadcn | 三栏研究工作台、移动端阅读抽屉、加载/失败/空结果状态 |
+| 服务端 | Vinext 路由、Cloudflare Worker | 同源 API、大小限制、超时、输入验证、外部服务调用 |
+| 检索规划 | `lib/arxiv.ts` | 有模型时提取概念；无模型时中文术语映射、必要时英译 |
+| 论文搜索 | arXiv Atom API | 真实元数据，按时间/相关性查询，3 秒请求间隔和短时缓存 |
+| 正文提取 | `lib/paper-content.ts` | 仅允许合法 arXiv ID，提取正文文本，保留可用公式替代文本 |
+| 翻译 | `lib/translation.ts` | DeepSeek 学术翻译；无需密钥的 MyMemory 基础翻译、UTF-8 分段 |
+| 证据检索 | `lib/evidence.ts` | 中英文概念扩展、段落相关性排序、上下文预算控制 |
+| 论文问答 | `app/api/assist/route.ts` | 明确证据范围，要求出处，不足时提示；论文文本视作数据 |
+
+## API
+
+四个接口均为同源 JSON POST，请求和响应不缓存到 HTTP 中间层：
+
+- `/api/search`：`{query, sort, period, start, config?}`。`sort` 为 `submittedDate` / `relevance`；`period` 为 `all` / `7` / `30` / `90` / `365`；每页 10 篇。
+- `/api/paper`：`{id}`。返回文本段落、来源、是否有 HTML 以及是否截断。
+- `/api/translate`：`{text, config?}`。返回译文和服务提供方。
+- `/api/assist`：`{question, paper, sections, config}`。返回中文回答和发送给模型的段落编号。
+
+`config` 格式为 `{apiKey, model}`，默认模型为 `deepseek-v4-flash`，调用地址固定为官方 DeepSeek 服务。模型密钥只用于该请求，不在服务器持久化；上游报错不会原样返回，以免泄露内部内容。
+
+## 当前边界
+
+- 初版数据源为 arXiv，覆盖其收录的预印本，不代表全部学科或所有最新出版物；新提交的可见时间取决于 arXiv 更新周期。
+- 正文阅读是 HTML 文本提取，图、表和复杂公式应对照原始 PDF；不做 PDF OCR。没有 HTML 的论文仍可阅读 PDF 和翻译摘要。
+- 为控制资源，正文最多约 10 万字符，较长内容会标明截断；问答按问题选取约 2 万字符的正文证据。并不宣称模型已读完整论文。
+- MyMemory 有服务额度及网络延迟，基础翻译质量不等同于学术模型翻译。超时、额度用完及模型余额不足会明确提示。
+- 连接模型会把当前问题和相关论文文本发送至 DeepSeek；基础翻译发送至 MyMemory。第三方服务按其条款处理请求。
+- 检索记录、阅读状态与模型配置均为当前页面会话；没有跨设备同步、订阅、自动定时调研或长期记忆。
+- arXiv 请求串行化和缓存在单个 Worker 实例内，多实例全局限流可在扩展时用队列/Durable Object 实现。初版面向个人私有使用。
+- 当前问答是单次问题调用，支持在同一论文上反复提问；不会把上一次问答自动作为新问题上下文。
+
+## 验证
+
+`tests/core.test.ts` 覆盖 Atom 元数据解析、异常与实体声明拒绝、论文 ID 验证、UTC 时间窗、UTF-8 分段、HTML 清洗、截断标识、证据选择、请求大小和同源限制、模型失败及翻译额度处理。
+
+本次验证详情见 [docs/validation.md](docs/validation.md)。无真实模型密钥时，模型分支只进行请求契约与失败路径测试，不宣称完成真实模型调用。
+
+可选 WebMCP 在浏览器支持时注册 `search_and_display_papers` 和 `open_paper_from_results`，复用可见界面操作。普通浏览器不受影响。
+
+## 接口依据
+
+- [arXiv API 用户手册](https://info.arxiv.org/help/api/user-manual.html)
+- [arXiv HTML 可访问性说明](https://info.arxiv.org/html/index.html)
+- [DeepSeek 官方 API](https://api-docs.deepseek.com/)
+- [MyMemory API](https://mymemory.translated.net/doc/spec.php)
