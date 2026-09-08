@@ -71,6 +71,30 @@ const topics = [
   { name: '具身智能', query: 'embodied intelligence', color: '#9c6eb9' },
 ];
 
+const CONFIG_STORAGE_KEY = 'paperlens.model-config';
+
+// 从浏览器本地存储读取上次保存的模型配置；解析失败时回退到默认配置。
+function loadStoredConfig(): ModelConfig {
+  if (typeof window === 'undefined') return switchModelProvider('deepseek');
+  try {
+    const saved = JSON.parse(localStorage.getItem(CONFIG_STORAGE_KEY) || '');
+    if (!saved || typeof saved !== 'object') return switchModelProvider('deepseek');
+    const provider =
+      saved.provider === 'volcengine-coding-plan' || saved.provider === 'custom'
+        ? saved.provider
+        : 'deepseek';
+    const config = switchModelProvider(provider);
+    config.apiKey = typeof saved.apiKey === 'string' ? saved.apiKey : '';
+    const model = typeof saved.model === 'string' ? saved.model.trim() : '';
+    if (model) config.model = model;
+    if (provider === 'custom' && typeof saved.baseUrl === 'string' && saved.baseUrl)
+      config.baseUrl = saved.baseUrl;
+    return config;
+  } catch {
+    return switchModelProvider('deepseek');
+  }
+}
+
 async function request<T>(
   url: string,
   body: unknown,
@@ -123,13 +147,29 @@ export default function ResearchWorkspace() {
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<Paper | null>(null);
   const [settings, setSettings] = useState(false);
-  const [config, setConfig] = useState<ModelConfig>(() =>
-    switchModelProvider('deepseek'),
-  );
+  // 初始都用默认配置渲染，保证服务端与客户端首帧 HTML 一致（避免水合不匹配）；
+  // 挂载后再从浏览器本地存储恢复上次保存的密钥、模型与接口地址。
+  const [config, setConfig] = useState<ModelConfig>(() => switchModelProvider('deepseek'));
   const provider = getModelProvider(config.provider);
   const [history, setHistory] = useState<string[]>([]);
   const searchAbort = useRef<AbortController | null>(null);
   const latestSearch = useRef(0);
+
+  // 首帧都用默认配置渲染以保证水合一致；挂载后从本地存储恢复。
+  // setConfig 会触发的下一次渲染中，下一条持久化 effect 再把恢复后的配置写回本地存储。
+  useEffect(() => {
+    setConfig(loadStoredConfig());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 配置每次变化（输入密钥、切换服务商、改模型/接口地址、清除密钥）都自动持久化。
+  useEffect(() => {
+    try {
+      localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(config));
+    } catch {
+      /* 本地存储不可用时静默降级 */
+    }
+  }, [config]);
 
   const search = useCallback(
     async (text: string, start = 0) => {
@@ -628,6 +668,7 @@ export default function ResearchWorkspace() {
                 <SelectItem value="volcengine-coding-plan">
                   火山方舟 Coding Plan
                 </SelectItem>
+                <SelectItem value="custom">自定义（OpenAI 兼容）</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -651,27 +692,47 @@ export default function ResearchWorkspace() {
             />
             <span className="model-hint">{provider.modelHint}</span>
           </label>
-          <label className="field-label">
-            接口地址（自动配置）
-            <input
-              value={provider.baseUrl}
-              readOnly
-              aria-label="模型接口地址"
-              className="provider-endpoint"
-            />
-          </label>
+          {config.provider === 'custom' ? (
+            <label className="field-label">
+              接口地址
+              <input
+                value={config.baseUrl || ''}
+                onChange={(e) =>
+                  setConfig({ ...config, baseUrl: e.target.value.trim() })
+                }
+                placeholder="https://api.example.com/v1"
+                maxLength={500}
+              />
+              <span className="model-hint">
+                填写兼容 OpenAI Chat Completions 接口的基础地址，请求会发送到该地址的
+                /chat/completions。
+              </span>
+            </label>
+          ) : (
+            <label className="field-label">
+              接口地址（自动配置）
+              <input
+                value={provider.baseUrl}
+                readOnly
+                aria-label="模型接口地址"
+                className="provider-endpoint"
+              />
+            </label>
+          )}
           <p className="config-note">
-            密钥仅保留在当前页面内存中，刷新或切换服务商后清除。模型功能会把相关文本通过本服务发送给
+            密钥仅保存在你本机的浏览器本地存储中，刷新或重新打开页面会自动加载，不会上传到任何服务器。模型功能会把相关文本通过本服务发送给
             {provider.label}，费用或额度由所选服务商计算。
           </p>
-          <a
-            className="inline-link"
-            href={provider.keyUrl}
-            target="_blank"
-            rel="noreferrer"
-          >
-            前往{provider.label}获取密钥 <ExternalLink size={14} />
-          </a>
+          {provider.keyUrl && (
+            <a
+              className="inline-link"
+              href={provider.keyUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              前往{provider.label}获取密钥 <ExternalLink size={14} />
+            </a>
+          )}
           <div className="dialog-actions">
             <button
               className="secondary-button"
@@ -724,7 +785,9 @@ function Reader({
   const lifecycle = useRef<AbortController | null>(null);
   useEffect(() => {
     lifecycle.current = new AbortController();
+    void loadContent();
     return () => lifecycle.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function loadContent() {

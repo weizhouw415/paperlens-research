@@ -1,22 +1,32 @@
 import { AppError, limitedText, remote } from './http.ts';
-import type { ModelConfig } from './types.ts';
+import type { ModelConfig, ModelProvider } from './types.ts';
 import { getModelProvider, switchModelProvider } from './model-providers.ts';
+
+const PROVIDERS = ['deepseek', 'volcengine-coding-plan', 'custom'] as const;
+const BASE_URL_RE = /^https?:\/\/[a-zA-Z0-9._~:/?#@!$&'()*+,\-;=%[\]]{1,500}$/i;
 
 export function modelConfig(raw: unknown): ModelConfig {
   if (!raw || typeof raw !== 'object') return switchModelProvider('deepseek');
   const c = raw as Record<string, unknown>;
   if (c.apiKey !== undefined && (typeof c.apiKey !== 'string' || c.apiKey.length > 500 || /[\r\n]/.test(c.apiKey))) throw new AppError('模型密钥格式有误。');
-  const provider = c.provider ?? 'deepseek';
-  if (provider !== 'deepseek' && provider !== 'volcengine-coding-plan') throw new AppError('不支持的模型服务商。');
-  const model = c.model || getModelProvider(provider).defaultModel;
+  const rawProvider = (c.provider ?? 'deepseek') as ModelProvider;
+  if (!(PROVIDERS as readonly string[]).includes(rawProvider)) throw new AppError('不支持的模型服务商。');
+  const provider = rawProvider;
+  const baseUrl = provider === 'custom'
+    ? String(c.baseUrl || '').trim()
+    : getModelProvider(provider).baseUrl;
+  if (provider === 'custom' && !BASE_URL_RE.test(baseUrl)) throw new AppError('自定义接口地址格式有误，需为 http(s) 网址。');
+  const model = typeof c.model === 'string' && c.model.trim() ? c.model.trim() : getModelProvider(provider).defaultModel;
   if (typeof model !== 'string' || !/^[a-zA-Z0-9_.:/-]{1,100}$/.test(model)) throw new AppError('模型名称格式有误。');
-  return { provider, apiKey: String(c.apiKey || '').trim(), model };
+  return { provider, apiKey: String(c.apiKey || '').trim(), model, ...(provider === 'custom' ? { baseUrl } : {}) };
 }
 export async function complete(config: ModelConfig, system: string, user: string, signal?: AbortSignal) {
   config = modelConfig(config);
   const provider = getModelProvider(config.provider);
   if (!config.apiKey) throw new AppError(`请先在模型设置中输入 ${provider.keyLabel}。`, 401);
-  const response = await remote(`${provider.baseUrl}/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: config.model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], stream: false, max_tokens: 4096, ...(config.provider === 'deepseek' ? { thinking: { type: 'disabled' } } : {}) }), signal }, 90_000);
+  const baseUrl = config.baseUrl || provider.baseUrl;
+  if (!/^https?:\/\/.+/.test(baseUrl)) throw new AppError('自定义接口地址格式有误，需为 http(s) 网址。', 400);
+  const response = await remote(`${baseUrl}/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: config.model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], stream: false, max_tokens: 4096, ...(config.provider === 'deepseek' ? { thinking: { type: 'disabled' } } : {}) }), signal }, 90_000);
   if (!response.ok) {
     await response.body?.cancel();
     if (response.status === 401 || response.status === 403) throw new AppError('模型密钥无效或无权限，请检查模型设置。', 401);

@@ -18,9 +18,20 @@ export const MODEL_PROVIDERS = {
     keyUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apikey',
     modelHint: 'ark-code-latest 跟随方舟控制台选择的模型；也可填写套餐支持的模型名称。使用 Coding Plan 专用 Key。',
   },
+  custom: {
+    label: '自定义（OpenAI 兼容）',
+    baseUrl: '',
+    defaultModel: '',
+    keyLabel: '自定义 API Key',
+    keyUrl: '',
+    modelHint: '接口需兼容 OpenAI Chat Completions（/v1/chat/completions），填写你要调用的模型名称。',
+  },
 } as const;
 
 export function getModelProvider(provider: ModelProvider = 'deepseek') { return MODEL_PROVIDERS[provider]; }
 export function switchModelProvider(provider: ModelProvider): ModelConfig {
-  return { provider, apiKey: '', model: MODEL_PROVIDERS[provider].defaultModel };
+  const meta = MODEL_PROVIDERS[provider];
+  return provider === 'custom'
+    ? { provider, apiKey: '', model: meta.defaultModel, baseUrl: '' }
+    : { provider, apiKey: '', model: meta.defaultModel };
 }
