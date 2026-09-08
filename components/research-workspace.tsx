@@ -72,6 +72,7 @@ const topics = [
 ];
 
 const CONFIG_STORAGE_KEY = 'paperlens.model-config';
+const DOUBAO_KEY_STORAGE_KEY = 'paperlens.doubao-search-key';
 
 // 从浏览器本地存储读取上次保存的模型配置；解析失败时回退到默认配置。
 function loadStoredConfig(): ModelConfig {
@@ -151,6 +152,7 @@ export default function ResearchWorkspace() {
   // 初始都用默认配置渲染，保证服务端与客户端首帧 HTML 一致（避免水合不匹配）；
   // 挂载后再从浏览器本地存储恢复上次保存的密钥、模型与接口地址。
   const [config, setConfig] = useState<ModelConfig>(() => switchModelProvider('deepseek'));
+  const [doubaoApiKey, setDoubaoApiKey] = useState('');
   const provider = getModelProvider(config.provider);
   const [history, setHistory] = useState<string[]>([]);
   const searchAbort = useRef<AbortController | null>(null);
@@ -160,6 +162,7 @@ export default function ResearchWorkspace() {
   // setConfig 会触发的下一次渲染中，下一条持久化 effect 再把恢复后的配置写回本地存储。
   useEffect(() => {
     setConfig(loadStoredConfig());
+    setDoubaoApiKey(localStorage.getItem(DOUBAO_KEY_STORAGE_KEY) || '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -171,6 +174,10 @@ export default function ResearchWorkspace() {
       /* 本地存储不可用时静默降级 */
     }
   }, [config]);
+
+  useEffect(() => {
+    try { localStorage.setItem(DOUBAO_KEY_STORAGE_KEY, doubaoApiKey); } catch { /* 本地存储不可用时静默降级 */ }
+  }, [doubaoApiKey]);
 
   const search = useCallback(
     async (text: string, start = 0) => {
@@ -189,7 +196,7 @@ export default function ResearchWorkspace() {
       try {
         const data = await request<SearchResult>(
           '/api/search',
-          { query: text, sort, period, start, config, source },
+          { query: text, sort, period, start, config, source, doubaoApiKey: source === 'doubao' ? doubaoApiKey : undefined },
           ctrl.signal,
         );
         if (id !== latestSearch.current) return;
@@ -214,7 +221,7 @@ export default function ResearchWorkspace() {
         if (id === latestSearch.current) setLoading(false);
       }
     },
-    [sort, period, config, source],
+    [sort, period, config, source, doubaoApiKey],
   );
 
   useEffect(() => () => searchAbort.current?.abort(), []);
@@ -720,6 +727,21 @@ export default function ResearchWorkspace() {
             密钥仅保存在你本机的浏览器本地存储中，刷新或重新打开页面会自动加载，不会上传到任何服务器。模型功能会把相关文本通过本服务发送给
             {provider.label}，费用或额度由所选服务商计算。
           </p>
+          <label className="field-label">
+            豆包联网搜索 API Key
+            <input
+              type="password"
+              autoComplete="off"
+              value={doubaoApiKey}
+              onChange={(e) => setDoubaoApiKey(e.target.value)}
+              placeholder="输入豆包搜索 API Key"
+              maxLength={500}
+            />
+            <span className="model-hint">独立用于“豆包联网”搜索模式，与上方阅读模型密钥互不影响。</span>
+          </label>
+          <a className="inline-link" href="https://console.volcengine.com/search-infinity/api-key" target="_blank" rel="noreferrer">
+            前往火山引擎获取搜索密钥 <ExternalLink size={14} />
+          </a>
           {provider.keyUrl && (
             <a
               className="inline-link"

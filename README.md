@@ -59,7 +59,7 @@ flowchart LR
 
 四个接口均为同源 JSON POST，请求和响应不缓存到 HTTP 中间层：
 
-- `/api/search`：`{query, source?, sort, period, start, config?}`。`source` 为 `arxiv`（默认）或 `doubao`；豆包模式使用服务器环境变量 `DOUBAO_SEARCH_API_KEY`，返回网页结果并复用阅读、翻译、问答面板。
+- `/api/search`：`{query, source?, sort, period, start, config?, doubaoApiKey?}`。`source` 为 `arxiv`（默认）或 `doubao`；豆包密钥可在页面“模型设置”中配置，也可由服务器环境变量 `DOUBAO_SEARCH_API_KEY` 提供，网页结果会复用阅读、翻译、问答面板。
 - `/api/paper`：`{id}`。返回文本段落、来源、是否有 HTML 以及是否截断。
 - `/api/translate`：`{text, config?}`。返回译文和服务提供方。
 - `/api/assist`：`{question, paper, sections, config}`。返回中文回答和发送给模型的段落编号。
