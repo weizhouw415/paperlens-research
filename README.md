@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-打开终端输出的本地地址。基本搜索、阅读、翻译无需模型密钥。点击右上角「模型设置」，填写自己的 DeepSeek API Key，启用模型检索规划、学术翻译和论文问答。密钥只存在当前页面内存，刷新会清除，不写入浏览器存储、数据库或源码。
+打开终端输出的本地地址。基本搜索、阅读、翻译无需模型密钥。点击右上角「模型设置」，选择 DeepSeek 或火山方舟 Coding Plan，填写对应 API Key，启用模型检索规划、学术翻译和论文问答。密钥只存在当前页面内存，刷新会清除，不写入浏览器存储、数据库或源码。
 
 ```bash
 npm run typecheck
@@ -51,7 +51,7 @@ flowchart LR
 | 检索规划 | `lib/arxiv.ts` | 有模型时提取概念；无模型时中文术语映射、必要时英译 |
 | 论文搜索 | arXiv Atom API | 真实元数据，按时间/相关性查询，3 秒请求间隔和短时缓存 |
 | 正文提取 | `lib/paper-content.ts` | 仅允许合法 arXiv ID，提取正文文本，保留可用公式替代文本 |
-| 翻译 | `lib/translation.ts` | DeepSeek 学术翻译；无需密钥的 MyMemory 基础翻译、UTF-8 分段 |
+| 翻译 | `lib/translation.ts` | DeepSeek / 火山 Coding Plan 学术翻译；无需密钥的 MyMemory 基础翻译、UTF-8 分段 |
 | 证据检索 | `lib/evidence.ts` | 中英文概念扩展、段落相关性排序、上下文预算控制 |
 | 论文问答 | `app/api/assist/route.ts` | 明确证据范围，要求出处，不足时提示；论文文本视作数据 |
 
@@ -64,7 +64,7 @@ flowchart LR
 - `/api/translate`：`{text, config?}`。返回译文和服务提供方。
 - `/api/assist`：`{question, paper, sections, config}`。返回中文回答和发送给模型的段落编号。
 
-`config` 格式为 `{apiKey, model}`，默认模型为 `deepseek-v4-flash`，调用地址固定为官方 DeepSeek 服务。模型密钥只用于该请求，不在服务器持久化；上游报错不会原样返回，以免泄露内部内容。
+`config` 格式为 `{provider?, apiKey, model}`。默认服务商 `deepseek`、模型 `deepseek-v4-flash`；选择 `volcengine-coding-plan` 时默认模型为 `ark-code-latest`，调用固定的 `https://ark.cn-beijing.volces.com/api/coding/v3/chat/completions`。旧请求省略 `provider` 时仍使用 DeepSeek。模型密钥只用于该请求，不在服务器持久化；上游报错不会原样返回，以免泄露内部内容。
 
 ## 当前边界
 
@@ -72,7 +72,7 @@ flowchart LR
 - 正文阅读是 HTML 文本提取，图、表和复杂公式应对照原始 PDF；不做 PDF OCR。没有 HTML 的论文仍可阅读 PDF 和翻译摘要。
 - 为控制资源，正文最多约 10 万字符，较长内容会标明截断；问答按问题选取约 2 万字符的正文证据。并不宣称模型已读完整论文。
 - MyMemory 有服务额度及网络延迟，基础翻译质量不等同于学术模型翻译。超时、额度用完及模型余额不足会明确提示。
-- 连接模型会把当前问题和相关论文文本发送至 DeepSeek；基础翻译发送至 MyMemory。第三方服务按其条款处理请求。
+- 连接模型会把当前问题和相关论文文本发送至当前选择的 DeepSeek 或火山方舟；基础翻译发送至 MyMemory。第三方服务按其条款处理请求。
 - 检索记录、阅读状态与模型配置均为当前页面会话；没有跨设备同步、订阅、自动定时调研或长期记忆。
 - arXiv 请求串行化和缓存在单个 Worker 实例内，多实例全局限流可在扩展时用队列/Durable Object 实现。初版面向个人私有使用。
 - 当前问答是单次问题调用，支持在同一论文上反复提问；不会把上一次问答自动作为新问题上下文。
@@ -89,5 +89,12 @@ flowchart LR
 
 - [arXiv API 用户手册](https://info.arxiv.org/help/api/user-manual.html)
 - [arXiv HTML 可访问性说明](https://info.arxiv.org/html/index.html)
+- [火山 Coding Plan 接口配置说明](https://developer.volcengine.com/articles/7616625541761597476)
 - [DeepSeek 官方 API](https://api-docs.deepseek.com/)
 - [MyMemory API](https://mymemory.translated.net/doc/spec.php)
+
+## 火山方舟 Coding Plan
+
+在「模型设置 → 模型服务商」选择「火山方舟 Coding Plan」，输入该套餐的 API Key。默认 `ark-code-latest` 跟随方舟控制台所选模型，也可填写套餐支持的模型名称。接口地址自动配置且只读，始终使用 `/api/coding/v3`，不会自动回退到按量计费的 `/api/v3`。套餐额度及适用范围请以火山方舟官方规则为准。
+
+切换服务商会清除当前 Key 并恢复新服务商的默认模型。研究方向解析、学术翻译和论文问答共用所选服务商。翻译结果会保留实际服务商标记，之后切换服务商不会修改已有译文的来源。

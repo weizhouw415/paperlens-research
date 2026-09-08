@@ -2,4 +2,5 @@ export type Paper = { id: string; title: string; authors: string[]; abstract: st
 export type Section = { id: string; heading: string; text: string };
 export type PaperContent = { sections: Section[]; sourceUrl: string; truncated: boolean; available: boolean; message?: string };
 export type SearchResult = { papers: Paper[]; total: number; query: string; expandedQuery: string; fetchedAt: string; start: number; hasMore: boolean; warning?: string };
-export type ModelConfig = { apiKey: string; model: string };
+export type ModelProvider = 'deepseek' | 'volcengine-coding-plan';
+export type ModelConfig = { provider?: ModelProvider; apiKey: string; model: string };

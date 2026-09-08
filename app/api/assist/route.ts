@@ -5,7 +5,7 @@ import { validId } from '@/lib/arxiv';
 import type { Section } from '@/lib/types';
 export async function POST(request: Request) { try {
  const input = await body(request); const question = string(input.question, '问题', 2000); const config = modelConfig(input.config);
- if (!config.apiKey) throw new AppError('请先在模型设置中输入 DeepSeek API Key。', 401);
+ if (!config.apiKey) throw new AppError('请先在模型设置中输入所选服务商的 API Key。', 401);
  const paper = input.paper as Record<string, unknown> | undefined;
  if (!paper || typeof paper !== 'object' || !validId(string(paper.id, '论文编号', 40))) throw new AppError('论文信息无效。');
  const title = string(paper.title, '论文标题', 1500); const abstract = string(paper.abstract, '摘要', 16000);

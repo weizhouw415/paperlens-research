@@ -20,3 +20,50 @@ test('Credential validation rejects header injection and missing keys', async ()
 test('JSON body rejects cross-origin and oversized inputs', async () => { await assert.rejects(()=>body(new Request('https://app.test/api/search',{method:'POST',headers:{'content-type':'application/json',origin:'https://evil.test'},body:'{}'}))); await assert.rejects(()=>body(new Request('https://app.test/api/search',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({q:'x'.repeat(250000)})})), (e:unknown)=>e instanceof AppError&&e.status===413); });
 test('Model request uses fixed host, never exposes upstream error bodies, and detects truncation', async () => { const original=globalThis.fetch; try { globalThis.fetch=async (input,init)=>{ assert.equal(input,'https://api.deepseek.com/chat/completions'); const data=JSON.parse(String(init?.body)); assert.equal(data.messages[0].role,'system'); return Response.json({choices:[{finish_reason:'length',message:{content:'partial'}}]}); }; await assert.rejects(()=>complete({apiKey:'test-only',model:'deepseek-v4-flash'},'safe system','source'), /长度上限/); globalThis.fetch=async ()=>new Response('a private upstream message',{status:401}); await assert.rejects(()=>complete({apiKey:'test-only',model:'x'},'s','q'),e=>e instanceof AppError&&!e.message.includes('private')); } finally { globalThis.fetch=original; } });
 test('Translation quota is returned as an actionable failure, not a fake translation', async () => { const original=globalThis.fetch; try { globalThis.fetch=async()=>Response.json({quotaFinished:true,responseStatus:200,responseData:{translatedText:'quota exceeded'}}); await assert.rejects(()=>basicTranslate('unique quota check input'), (e:unknown)=>e instanceof AppError&&e.status===429); } finally {globalThis.fetch=original;} });
+
+test('Provider configuration stays backward compatible and rejects unknown destinations', async () => {
+  const { switchModelProvider } = await import('../lib/model-providers.ts');
+  assert.equal(modelConfig({ apiKey: 'old-key', model: 'deepseek-v4-flash' }).provider, 'deepseek');
+  assert.deepEqual(modelConfig({ provider: 'volcengine-coding-plan', apiKey: 'plan-key' }), { provider: 'volcengine-coding-plan', apiKey: 'plan-key', model: 'ark-code-latest' });
+  for (const provider of ['https://evil.test', '__proto__', '', 42]) assert.throws(() => modelConfig({ provider, apiKey: 'key' }), /服务商/);
+  assert.deepEqual(switchModelProvider('volcengine-coding-plan'), { provider: 'volcengine-coding-plan', apiKey: '', model: 'ark-code-latest' });
+  assert.equal(switchModelProvider('deepseek').apiKey, '');
+});
+
+test('Coding Plan calls its dedicated endpoint with the selected model and no DeepSeek-only options', async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async (input, init) => {
+      assert.equal(input, 'https://ark.cn-beijing.volces.com/api/coding/v3/chat/completions');
+      assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer test-plan-key');
+      const payload = JSON.parse(String(init?.body));
+      assert.equal(payload.model, 'ark-code-latest');
+      assert.equal(payload.stream, false);
+      assert.equal(payload.thinking, undefined);
+      assert.equal(payload.messages[1].content, 'test question');
+      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: '测试回答' } }] });
+    };
+    assert.equal(await complete({ provider: 'volcengine-coding-plan', apiKey: 'test-plan-key', model: 'ark-code-latest' }, 'system', 'test question'), '测试回答');
+  } finally { globalThis.fetch = original; }
+});
+
+test('Coding Plan translation reports the actual provider and honors an explicit model', async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async (_input, init) => {
+      assert.equal(JSON.parse(String(init?.body)).model, 'doubao-seed-2.0-code');
+      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: '翻译结果' } }] });
+    };
+    const { translate } = await import('../lib/translation.ts');
+    assert.deepEqual(await translate('source paragraph', { provider: 'volcengine-coding-plan', apiKey: 'test-only', model: 'doubao-seed-2.0-code' }), { text: '翻译结果', provider: '火山方舟 Coding Plan' });
+  } finally { globalThis.fetch = original; }
+});
+
+test('Coding Plan quota errors stay actionable and do not fall back to a paid endpoint', async () => {
+  const original = globalThis.fetch; let calls = 0;
+  try {
+    globalThis.fetch = async () => { calls++; return new Response('private upstream detail', { status: 429 }); };
+    await assert.rejects(() => complete({ provider: 'volcengine-coding-plan', apiKey: 'test-only', model: 'ark-code-latest' }, 'system', 'question'), (error: unknown) => error instanceof AppError && error.status === 429 && error.message.includes('Coding Plan') && !error.message.includes('private'));
+    assert.equal(calls, 1);
+  } finally { globalThis.fetch = original; }
+});

@@ -61,7 +61,7 @@ export async function arxivFetch(url: string, signal?: AbortSignal) {
 }
 const planCache = new Map<string, { expression: string; warning?: string; expires: number }>();
 export async function searchPapers(query: string, sort: string, period: string, start: number, config: ModelConfig, signal?: AbortSignal) {
-  const planKey = (config.apiKey ? config.model : 'basic') + ':' + query;
+  const planKey = (config.apiKey ? `${config.provider || 'deepseek'}:${config.model}` : 'basic') + ':' + query;
   const previousPlan = planCache.get(planKey);
   const plan = previousPlan && previousPlan.expires > Date.now() ? previousPlan : await planQuery(query, config, signal);
   if (planCache.size >= 50) planCache.delete(planCache.keys().next().value!);
