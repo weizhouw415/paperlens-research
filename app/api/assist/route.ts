@@ -1,5 +1,5 @@
-import { body, string, reply, failure, AppError } from '@/lib/http';
-import { complete, modelConfig } from '@/lib/model';
+import { body, string, failure, AppError } from '@/lib/http';
+import { modelConfig, streamComplete } from '@/lib/model';
 import { selectEvidence } from '@/lib/evidence';
 import { validId } from '@/lib/arxiv';
 import type { Section } from '@/lib/types';
@@ -68,9 +68,76 @@ export async function POST(request: Request) {
       question,
       history,
     });
-    return reply({
-      text: await complete(config, system, context, request.signal, history),
-      evidenceIds: ['A', ...evidence.map((s) => s.id)],
+    const upstream = await streamComplete(
+      config,
+      system,
+      context,
+      request.signal,
+      history,
+    );
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    const output = new ReadableStream({
+      async start(controller) {
+        const reader = upstream.getReader();
+        let buffer = '';
+        let received = false;
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            buffer += decoder.decode(value, { stream: !done });
+            const lines = buffer.split(/\r?\n/);
+            buffer = done ? '' : lines.pop() || '';
+            for (const line of lines) {
+              if (!line.startsWith('data:')) continue;
+              const data = line.slice(5).trim();
+              if (!data || data === '[DONE]') continue;
+              const event = JSON.parse(data);
+              const choice = event.choices?.[0];
+              if (choice?.finish_reason === 'length')
+                throw new AppError(
+                  '模型回答超出长度上限，请缩短文本或细化问题后重试。',
+                  422,
+                );
+              const text = choice?.delta?.content;
+              if (typeof text === 'string' && text) {
+                received = true;
+                controller.enqueue(
+                  encoder.encode(
+                    JSON.stringify({ type: 'delta', text }) + '\n',
+                  ),
+                );
+              }
+            }
+            if (done) break;
+          }
+          if (!received)
+            throw new AppError('模型未返回有效文本，请重试。', 502);
+          controller.enqueue(
+            encoder.encode(JSON.stringify({ type: 'done' }) + '\n'),
+          );
+        } catch (error) {
+          const message =
+            error instanceof AppError
+              ? error.message
+              : '模型流式响应中断，请重试。';
+          controller.enqueue(
+            encoder.encode(
+              JSON.stringify({ type: 'error', error: message }) + '\n',
+            ),
+          );
+        } finally {
+          reader.releaseLock();
+          controller.close();
+        }
+      },
+    });
+    return new Response(output, {
+      headers: {
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
     });
   } catch (e) {
     return failure(e);

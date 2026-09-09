@@ -79,7 +79,8 @@ function loadStoredConfig(): ModelConfig {
   if (typeof window === 'undefined') return switchModelProvider('deepseek');
   try {
     const saved = JSON.parse(localStorage.getItem(CONFIG_STORAGE_KEY) || '');
-    if (!saved || typeof saved !== 'object') return switchModelProvider('deepseek');
+    if (!saved || typeof saved !== 'object')
+      return switchModelProvider('deepseek');
     const provider =
       saved.provider === 'volcengine-coding-plan' || saved.provider === 'custom'
         ? saved.provider
@@ -88,7 +89,11 @@ function loadStoredConfig(): ModelConfig {
     config.apiKey = typeof saved.apiKey === 'string' ? saved.apiKey : '';
     const model = typeof saved.model === 'string' ? saved.model.trim() : '';
     if (model) config.model = model;
-    if (provider === 'custom' && typeof saved.baseUrl === 'string' && saved.baseUrl)
+    if (
+      provider === 'custom' &&
+      typeof saved.baseUrl === 'string' &&
+      saved.baseUrl
+    )
       config.baseUrl = saved.baseUrl;
     return config;
   } catch {
@@ -151,7 +156,9 @@ export default function ResearchWorkspace() {
   const [settings, setSettings] = useState(false);
   // 初始都用默认配置渲染，保证服务端与客户端首帧 HTML 一致（避免水合不匹配）；
   // 挂载后再从浏览器本地存储恢复上次保存的密钥、模型与接口地址。
-  const [config, setConfig] = useState<ModelConfig>(() => switchModelProvider('deepseek'));
+  const [config, setConfig] = useState<ModelConfig>(() =>
+    switchModelProvider('deepseek'),
+  );
   const [doubaoApiKey, setDoubaoApiKey] = useState('');
   const provider = getModelProvider(config.provider);
   const [history, setHistory] = useState<string[]>([]);
@@ -176,7 +183,11 @@ export default function ResearchWorkspace() {
   }, [config]);
 
   useEffect(() => {
-    try { localStorage.setItem(DOUBAO_KEY_STORAGE_KEY, doubaoApiKey); } catch { /* 本地存储不可用时静默降级 */ }
+    try {
+      localStorage.setItem(DOUBAO_KEY_STORAGE_KEY, doubaoApiKey);
+    } catch {
+      /* 本地存储不可用时静默降级 */
+    }
   }, [doubaoApiKey]);
 
   const search = useCallback(
@@ -196,7 +207,15 @@ export default function ResearchWorkspace() {
       try {
         const data = await request<SearchResult>(
           '/api/search',
-          { query: text, sort, period, start, config, source, doubaoApiKey: source === 'doubao' ? doubaoApiKey : undefined },
+          {
+            query: text,
+            sort,
+            period,
+            start,
+            config,
+            source,
+            doubaoApiKey: source === 'doubao' ? doubaoApiKey : undefined,
+          },
           ctrl.signal,
         );
         if (id !== latestSearch.current) return;
@@ -384,29 +403,41 @@ export default function ResearchWorkspace() {
               </button>
             </div>
             <div className="search-options">
-              <Choice value={source} onChange={(v) => setSource(v as 'arxiv' | 'doubao')} label="搜索来源" options={[["arxiv", "arXiv 论文"], ["doubao", "豆包联网"]]} />
+              <Choice
+                value={source}
+                onChange={(v) => setSource(v as 'arxiv' | 'doubao')}
+                label="搜索来源"
+                options={[
+                  ['arxiv', 'arXiv 论文'],
+                  ['doubao', '豆包联网'],
+                ]}
+              />
               <span className="option-divider" />
-              {source === 'arxiv' && <Choice
-                value={period}
-                onChange={setPeriod}
-                label="发表时间范围"
-                options={[
-                  ['all', '全部时间'],
-                  ['7', '最近 7 天'],
-                  ['30', '最近 30 天'],
-                  ['90', '最近 3 个月'],
-                  ['365', '最近 1 年'],
-                ]}
-              />}
-              {source === 'arxiv' && <Choice
-                value={sort}
-                onChange={setSort}
-                label="排序方式"
-                options={[
-                  ['submittedDate', '最新发表优先'],
-                  ['relevance', '相关性优先'],
-                ]}
-              />}
+              {source === 'arxiv' && (
+                <Choice
+                  value={period}
+                  onChange={setPeriod}
+                  label="发表时间范围"
+                  options={[
+                    ['all', '全部时间'],
+                    ['7', '最近 7 天'],
+                    ['30', '最近 30 天'],
+                    ['90', '最近 3 个月'],
+                    ['365', '最近 1 年'],
+                  ]}
+                />
+              )}
+              {source === 'arxiv' && (
+                <Choice
+                  value={sort}
+                  onChange={setSort}
+                  label="排序方式"
+                  options={[
+                    ['submittedDate', '最新发表优先'],
+                    ['relevance', '相关性优先'],
+                  ]}
+                />
+              )}
               <span className="search-hint">更改筛选后重新检索</span>
             </div>
           </form>
@@ -428,7 +459,8 @@ export default function ResearchWorkspace() {
               <h2>{result ? '检索结果' : '从这里开始探索'}</h2>
               {result && (
                 <span className="count">
-              {result.total.toLocaleString()} {result.source === 'doubao' ? '条' : '篇'}
+                  {result.total.toLocaleString()}{' '}
+                  {result.source === 'doubao' ? '条' : '篇'}
                 </span>
               )}
             </div>
@@ -473,11 +505,17 @@ export default function ResearchWorkspace() {
                         <span className="paper-number">
                           {String(result.start + index + 1).padStart(2, '0')}
                         </span>
-                        <span className="category-tag">{paper.source === 'web' ? '网页' : paper.categories[0]}</span>
+                        <span className="category-tag">
+                          {paper.source === 'web'
+                            ? '网页'
+                            : paper.categories[0]}
+                        </span>
                         <span className="meta-date">
                           {paper.published.slice(0, 10)}
                         </span>
-                        <span className="preprint">{paper.source === 'web' ? paper.authors[0] : '预印本'}</span>
+                        <span className="preprint">
+                          {paper.source === 'web' ? paper.authors[0] : '预印本'}
+                        </span>
                       </div>
                       <button
                         className="paper-title"
@@ -494,7 +532,11 @@ export default function ResearchWorkspace() {
                       </p>
                       <p className="paper-abstract">{paper.abstract}</p>
                       <div className="paper-footer">
-                        <span>{paper.source === 'web' ? '豆包联网' : `arXiv:${paper.id}`}</span>
+                        <span>
+                          {paper.source === 'web'
+                            ? '豆包联网'
+                            : `arXiv:${paper.id}`}
+                        </span>
                         <div>
                           <a
                             href={paper.pdfUrl}
@@ -540,8 +582,16 @@ export default function ResearchWorkspace() {
             ) : (
               <div className="empty-result">
                 <Search size={35} />
-                <h3>{result.source === 'doubao' ? '没有找到网页结果' : '这个方向还没有找到论文'}</h3>
-                <p>{result.source === 'doubao' ? '试试换一种说法或补充关键词。' : '试试更简短的英文关键词，或扩大发表时间范围。'}</p>
+                <h3>
+                  {result.source === 'doubao'
+                    ? '没有找到网页结果'
+                    : '这个方向还没有找到论文'}
+                </h3>
+                <p>
+                  {result.source === 'doubao'
+                    ? '试试换一种说法或补充关键词。'
+                    : '试试更简短的英文关键词，或扩大发表时间范围。'}
+                </p>
               </div>
             )
           ) : (
@@ -708,8 +758,8 @@ export default function ResearchWorkspace() {
                 maxLength={500}
               />
               <span className="model-hint">
-                填写兼容 OpenAI Chat Completions 接口的基础地址，请求会发送到该地址的
-                /chat/completions。
+                填写兼容 OpenAI Chat Completions
+                接口的基础地址，请求会发送到该地址的 /chat/completions。
               </span>
             </label>
           ) : (
@@ -737,9 +787,16 @@ export default function ResearchWorkspace() {
               placeholder="输入豆包搜索 API Key"
               maxLength={500}
             />
-            <span className="model-hint">独立用于“豆包联网”搜索模式，与上方阅读模型密钥互不影响。</span>
+            <span className="model-hint">
+              独立用于“豆包联网”搜索模式，与上方阅读模型密钥互不影响。
+            </span>
           </label>
-          <a className="inline-link" href="https://console.volcengine.com/search-infinity/api-key" target="_blank" rel="noreferrer">
+          <a
+            className="inline-link"
+            href="https://console.volcengine.com/search-infinity/api-key"
+            target="_blank"
+            rel="noreferrer"
+          >
             前往火山引擎获取搜索密钥 <ExternalLink size={14} />
           </a>
           {provider.keyUrl && (
@@ -856,27 +913,79 @@ function Reader({
     }
     if (!text.trim() || asking) return;
     const history = messages.map(({ role, content }) => ({ role, content }));
-    setMessages((prev) => [...prev, { role: 'user', content: text }]);
+    setMessages((prev) => [
+      ...prev,
+      { role: 'user', content: text },
+      { role: 'assistant', content: '' },
+    ]);
     setDraft('');
     setAskError('');
     setAsking(true);
     try {
-      const data = await request<{ text: string }>(
-        '/api/assist',
-        { question: text, messages: history, paper, sections: content?.sections || [], config },
-        lifecycle.current?.signal,
-      );
-      setMessages((prev) => [...prev, { role: 'assistant', content: data.text }]);
+      const response = await fetch('/api/assist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: text,
+          messages: history,
+          paper,
+          sections: content?.sections || [],
+          config,
+        }),
+        signal: lifecycle.current?.signal,
+      });
+      if (!response.ok) {
+        const data = (await response.json()) as { error?: string };
+        throw new Error(data.error || '问答失败');
+      }
+      if (!response.body) throw new Error('浏览器未收到模型响应');
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let completeText = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        buffer += decoder.decode(value, { stream: !done });
+        const lines = buffer.split(/\r?\n/);
+        buffer = done ? '' : lines.pop() || '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const event = JSON.parse(line) as {
+            type: 'delta' | 'done' | 'error';
+            text?: string;
+            error?: string;
+          };
+          if (event.type === 'error')
+            throw new Error(event.error || '模型流式响应中断');
+          if (event.type === 'delta' && event.text) {
+            completeText += event.text;
+            setMessages((prev) =>
+              prev.map((message, index) =>
+                index === prev.length - 1
+                  ? { ...message, content: completeText }
+                  : message,
+              ),
+            );
+          }
+        }
+        if (done) break;
+      }
     } catch (e) {
-      if (!lifecycle.current?.signal.aborted)
+      if (!lifecycle.current?.signal.aborted) {
+        setMessages((prev) =>
+          prev.at(-1)?.role === 'assistant' && !prev.at(-1)?.content
+            ? prev.slice(0, -1)
+            : prev,
+        );
         setAskError(e instanceof Error ? e.message : '问答失败');
+      }
     } finally {
       setAsking(false);
     }
   }
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages.length, asking]);
+  }, [messages, asking]);
   function passage(id: string, heading: string, text: string) {
     return (
       <section className="reading-passage" id={`passage-${id}`} key={id}>
@@ -989,8 +1098,9 @@ function Reader({
           ) : content?.available ? (
             <>
               <div className="content-source">
-                正文来源：{paper.source === 'web' ? '豆包联网网页' : 'arXiv HTML'} · {content.sections.length}{' '}
-                个文本段（图表请参阅 PDF）
+                正文来源：
+                {paper.source === 'web' ? '豆包联网网页' : 'arXiv HTML'} ·{' '}
+                {content.sections.length} 个文本段（图表请参阅 PDF）
                 {content.truncated && (
                   <p>正文较长，目前载入部分内容；完整内容请查看 PDF。</p>
                 )}
@@ -1048,7 +1158,11 @@ function Reader({
                     '解释作者的方法，并指出理解它需要的前置知识',
                     '这篇论文有哪些局限？哪些结论还需要实验验证？',
                   ].map((q) => (
-                    <button key={q} disabled={asking} onClick={() => void ask(q)}>
+                    <button
+                      key={q}
+                      disabled={asking}
+                      onClick={() => void ask(q)}
+                    >
                       {q}
                       <ArrowRight size={14} />
                     </button>
@@ -1063,46 +1177,50 @@ function Reader({
                     {m.content}
                   </div>
                 ) : (
-                  <div className="assistant-answer" key={index}>
+                  <div
+                    className="assistant-answer"
+                    key={index}
+                    aria-live="polite"
+                  >
                     <span>
                       <Sparkles size={15} />
                       阅读助手
                     </span>
                     <div className="answer-markdown">
-                      <ReactMarkdown
-                        remarkPlugins={[remarkGfm]}
-                        components={{
-                          a: ({ href, children }) => {
-                            const citation = href?.match(
-                              /^#citation-(A|S\d+)$/,
-                            )?.[1];
-                            return citation ? (
-                              <button
-                                type="button"
-                                className="citation-link"
-                                onClick={() => openCitation(citation)}
-                              >
-                                {children}
-                              </button>
-                            ) : (
-                              <a href={href} target="_blank" rel="noreferrer">
-                                {children}
-                              </a>
-                            );
-                          },
-                        }}
-                      >
-                        {linkAnswerCitations(m.content, validCitationIds)}
-                      </ReactMarkdown>
+                      {!m.content && asking && index === messages.length - 1 ? (
+                        <span className="stream-start">
+                          <Loader2 size={14} className="spin" />
+                          正在结合论文内容整理回答…
+                        </span>
+                      ) : (
+                        <ReactMarkdown
+                          remarkPlugins={[remarkGfm]}
+                          components={{
+                            a: ({ href, children }) => {
+                              const citation =
+                                href?.match(/^#citation-(A|S\d+)$/)?.[1];
+                              return citation ? (
+                                <button
+                                  type="button"
+                                  className="citation-link"
+                                  onClick={() => openCitation(citation)}
+                                >
+                                  {children}
+                                </button>
+                              ) : (
+                                <a href={href} target="_blank" rel="noreferrer">
+                                  {children}
+                                </a>
+                              );
+                            },
+                          }}
+                        >
+                          {linkAnswerCitations(m.content, validCitationIds)}
+                        </ReactMarkdown>
+                      )}
                     </div>
                   </div>
                 ),
-              )}
-              {asking && (
-                <div className="qa-thinking" aria-live="polite">
-                  <Loader2 size={14} className="spin" />
-                  正在结合论文内容整理回答…
-                </div>
               )}
               <div ref={chatEndRef} className="qa-chat-end" />
             </div>

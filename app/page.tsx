@@ -1,2 +1,4 @@
 import ResearchWorkspace from '@/components/research-workspace';
-export default function Home() { return <ResearchWorkspace />; }
+export default function Home() {
+  return <ResearchWorkspace />;
+}

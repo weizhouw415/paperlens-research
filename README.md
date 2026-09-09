@@ -44,16 +44,16 @@ flowchart LR
   A --> C[引用跳转到原文]
 ```
 
-| 模块 | 实现 | 职责 |
-|---|---|---|
-| 前端 | React、TypeScript、Shadcn | 三栏研究工作台、移动端阅读抽屉、加载/失败/空结果状态 |
-| 服务端 | Vinext 路由、Cloudflare Worker | 同源 API、大小限制、超时、输入验证、外部服务调用 |
-| 检索规划 | `lib/arxiv.ts` | 有模型时提取概念；无模型时中文术语映射、必要时英译 |
-| 论文搜索 | arXiv Atom API | 真实元数据，按时间/相关性查询，3 秒请求间隔和短时缓存 |
-| 正文提取 | `lib/paper-content.ts` | 仅允许合法 arXiv ID，提取正文文本，保留可用公式替代文本 |
-| 翻译 | `lib/translation.ts` | DeepSeek / 火山 Coding Plan 学术翻译；无需密钥的 MyMemory 基础翻译、UTF-8 分段 |
-| 证据检索 | `lib/evidence.ts` | 中英文概念扩展、段落相关性排序、上下文预算控制 |
-| 论文问答 | `app/api/assist/route.ts` | 明确证据范围，要求出处，不足时提示；论文文本视作数据 |
+| 模块     | 实现                           | 职责                                                                           |
+| -------- | ------------------------------ | ------------------------------------------------------------------------------ |
+| 前端     | React、TypeScript、Shadcn      | 三栏研究工作台、移动端阅读抽屉、加载/失败/空结果状态                           |
+| 服务端   | Vinext 路由、Cloudflare Worker | 同源 API、大小限制、超时、输入验证、外部服务调用                               |
+| 检索规划 | `lib/arxiv.ts`                 | 有模型时提取概念；无模型时中文术语映射、必要时英译                             |
+| 论文搜索 | arXiv Atom API                 | 真实元数据，按时间/相关性查询，3 秒请求间隔和短时缓存                          |
+| 正文提取 | `lib/paper-content.ts`         | 仅允许合法 arXiv ID，提取正文文本，保留可用公式替代文本                        |
+| 翻译     | `lib/translation.ts`           | DeepSeek / 火山 Coding Plan 学术翻译；无需密钥的 MyMemory 基础翻译、UTF-8 分段 |
+| 证据检索 | `lib/evidence.ts`              | 中英文概念扩展、段落相关性排序、上下文预算控制                                 |
+| 论文问答 | `app/api/assist/route.ts`      | 明确证据范围，要求出处，不足时提示；论文文本视作数据                           |
 
 ## API
 
