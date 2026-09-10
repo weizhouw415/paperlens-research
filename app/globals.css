@@ -937,12 +937,73 @@ textarea {
   white-space: nowrap;
 }
 .original-text {
+  user-select: text;
   font-family: Georgia, 'Times New Roman', serif;
   font-size: 17px;
   line-height: 1.9;
   color: #4e5970;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.selection-tools {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  margin: 12px 20px;
+  padding: 12px 14px;
+  border: 1px solid #dce3f5;
+  border-radius: 10px;
+  background: #f7f9ff;
+  color: #506287;
+  font-size: 14px;
+  box-shadow: 0 3px 12px #253b6710;
+  max-height: 50vh;
+  overflow: auto;
+}
+.selection-tools-heading,
+.selection-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.selection-tools-heading {
+  justify-content: space-between;
+}
+.selection-tools blockquote {
+  border-left: 2px solid #8e9edb;
+  padding-left: 10px;
+  margin: 8px 0 12px;
+  max-height: 90px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+.question-quote {
+  position: static;
+  margin: 0 0 10px;
+}
+.selection-popup {
+  position: absolute;
+  z-index: 20;
+  width: min(360px, calc(100% - 24px));
+  margin: 0;
+  max-height: min(420px, 50vh);
+  background: #fff;
+  box-shadow: 0 8px 32px #253b6726;
+}
+.selection-popup blockquote {
+  max-height: 54px;
+}
+.message-quote {
+  border-left: 2px solid currentColor;
+  padding-left: 10px;
+  margin: 0 0 10px;
+  max-height: 120px;
+  overflow: auto;
+  font-size: 14px;
+  white-space: pre-wrap;
 }
 .translation {
   margin-top: 22px;
@@ -1431,6 +1492,70 @@ textarea {
   padding: 0 3px;
   margin: 0 2px;
   font-size: 13px;
+}
+.topics-status {
+  color: #69758b;
+  font-size: 14px;
+  line-height: 1.7;
+  margin: 14px 0;
+}
+.topics-status > button {
+  margin-left: 12px;
+}
+.topics-status > p {
+  margin-top: 6px;
+}
+.citation-preview {
+  width: min(440px, calc(100vw - 32px));
+  padding: 16px;
+  background: #fff;
+  color: #4e5970;
+  border: 1px solid #dce3f5;
+  border-radius: 12px;
+  box-shadow: 0 10px 36px #253b6726;
+}
+.citation-preview-heading > span {
+  color: #4a64bb;
+  font-size: 13px;
+}
+.citation-preview-heading h4 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 6px 0 12px;
+}
+.citation-preview-text {
+  max-height: min(300px, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 16px;
+  line-height: 1.8;
+  user-select: text;
+}
+.citation-preview-heading small {
+  display: block;
+  margin: 0 0 10px;
+  color: #69758b;
+  font-size: 12px;
+}
+.citation-context {
+  color: #8992a2;
+}
+.citation-highlight {
+  background: #fff0a3;
+  color: #35415a;
+  border-radius: 2px;
+  padding: 2px 0;
+}
+.citation-preview-jump {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #4a64bb;
+  font-size: 14px;
+  margin-top: 12px;
 }
 .reading-passage {
   scroll-margin-top: 64px;

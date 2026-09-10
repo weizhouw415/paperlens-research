@@ -6,8 +6,60 @@ import { extractContent } from '../lib/paper-content.ts';
 import { selectEvidence } from '../lib/evidence.ts';
 import { modelConfig, complete } from '../lib/model.ts';
 import { body, AppError } from '../lib/http.ts';
-import { linkAnswerCitations } from '../lib/answer-markdown.ts';
+import {
+  linkAnswerCitations,
+  citationQuoteRange,
+} from '../lib/answer-markdown.ts';
 import { webContent } from '../lib/web-content.ts';
+import { recommendTopics } from '../lib/topics.ts';
+import type { Paper } from '../lib/types.ts';
+
+test('Recommendations derive from current titles, count unique papers, and have no static fallback', () => {
+  const paper = (id: string, title: string) => ({ id, title }) as Paper;
+  const batch = [
+    paper('1', 'Federated learning for clinical prediction'),
+    paper('2', 'Federated learning improves clinical prediction'),
+  ];
+  const topics = recommendTopics([...batch, batch[0]]);
+  assert.equal(
+    topics.find((topic) => topic.query === 'federated learning')?.count,
+    2,
+  );
+  assert.deepEqual(recommendTopics([]), []);
+  const next = recommendTopics([
+    paper('3', 'Robotic planning in cities'),
+    paper('4', 'Robotic planning for exploration'),
+  ]);
+  assert.ok(next.some((topic) => topic.query === 'robotic planning'));
+  assert.ok(next.every((topic) => !topic.query.includes('federated')));
+});
+
+test('Citation quotes distinguish repeated references and reject invented text', () => {
+  const source = 'First finding (A). Second finding B.';
+  assert.deepEqual(citationQuoteRange(source, 'First finding (A).'), {
+    start: 0,
+    end: 18,
+  });
+  assert.deepEqual(citationQuoteRange(source, 'Second finding B.'), {
+    start: 19,
+    end: source.length,
+  });
+  assert.equal(citationQuoteRange(source, 'An invented finding.'), null);
+  assert.deepEqual(
+    citationQuoteRange('First\n finding (A).', 'First finding (A).'),
+    { start: 0, end: 19 },
+  );
+  const linked = linkAnswerCitations(
+    '[S1]{{First finding (A).}} [S1]{{Second finding B.}}',
+    new Set(['S1']),
+  );
+  assert.ok(linked.includes('quote=First%20finding%20%28A%29.'));
+  assert.ok(linked.includes('quote=Second%20finding%20B.'));
+  assert.equal(
+    linkAnswerCitations('[S1]{{unfinished', new Set(['S1'])),
+    '[[S1]](#citation-S1)',
+  );
+});
 
 test('Assistant markdown links only citations backed by available evidence', () => {
   const markdown = '**结论** [A]\n\n1. 有依据 [S2]\n2. 无依据 [S9]';

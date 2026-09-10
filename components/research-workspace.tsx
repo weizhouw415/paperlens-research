@@ -24,6 +24,11 @@ import {
 } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
+  HoverCard,
+  HoverCardTrigger,
+  HoverCardContent,
+} from '@/components/ui/hover-card';
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -47,7 +52,7 @@ import {
 import { useIsMobile } from '@/hooks/use-mobile';
 import { registerResearchTools } from '@/lib/webmcp';
 import { getModelProvider, switchModelProvider } from '@/lib/model-providers';
-import { linkAnswerCitations } from '@/lib/answer-markdown';
+import { linkAnswerCitations, citationQuoteRange } from '@/lib/answer-markdown';
 import type {
   ModelConfig,
   ModelProvider,
@@ -56,20 +61,7 @@ import type {
   SearchResult,
 } from '@/lib/types';
 
-const topics = [
-  {
-    name: '大语言模型 Agent',
-    query: 'large language model agents',
-    color: '#5d6bdd',
-  },
-  {
-    name: '检索增强生成 RAG',
-    query: 'retrieval augmented generation',
-    color: '#258e86',
-  },
-  { name: '多模态学习', query: 'multimodal learning', color: '#c7833b' },
-  { name: '具身智能', query: 'embodied intelligence', color: '#9c6eb9' },
-];
+import type { TopicRecommendations } from '@/lib/topics';
 
 const CONFIG_STORAGE_KEY = 'paperlens.model-config';
 const DOUBAO_KEY_STORAGE_KEY = 'paperlens.doubao-search-key';
@@ -145,6 +137,42 @@ function Choice({
 }
 
 export default function ResearchWorkspace() {
+  const [recommendations, setRecommendations] =
+    useState<TopicRecommendations | null>(null);
+  const [topicsLoading, setTopicsLoading] = useState(true);
+  const [topicsError, setTopicsError] = useState('');
+  const [topicsRefresh, setTopicsRefresh] = useState(0);
+  const topics = recommendations?.topics || [];
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadTopics() {
+      setTopicsLoading(true);
+      setTopicsError('');
+      try {
+        const response = await fetch('/api/topics', {
+          signal: controller.signal,
+        });
+        const data = (await response.json()) as TopicRecommendations & {
+          error?: string;
+        };
+        if (!response.ok) throw new Error(data.error || '推荐暂不可用');
+        setRecommendations(data);
+      } catch (error) {
+        if (!controller.signal.aborted)
+          setTopicsError(
+            error instanceof Error ? error.message : '推荐暂不可用',
+          );
+      } finally {
+        if (!controller.signal.aborted) setTopicsLoading(false);
+      }
+    }
+    void loadTopics();
+    const timer = window.setInterval(() => void loadTopics(), 3_600_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [topicsRefresh]);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('submittedDate');
   const [period, setPeriod] = useState('all');
@@ -294,6 +322,16 @@ export default function ResearchWorkspace() {
           </div>
           <div className="sidebar-group">
             <p className="eyebrow">研究方向</p>
+            {topicsLoading && !topics.length && (
+              <p className="topics-status">正在读取近期论文…</p>
+            )}
+            {!topicsLoading && !topics.length && (
+              <p className="topics-status">
+                {topicsError
+                  ? '推荐暂不可用，可直接搜索'
+                  : '近期暂无足够的推荐样本'}
+              </p>
+            )}
             {topics.map((topic) => (
               <button
                 key={topic.query}
@@ -595,32 +633,64 @@ export default function ResearchWorkspace() {
               </div>
             )
           ) : (
-            <div className="discovery-grid">
-              {topics.map((topic, i) => (
+            <>
+              <div className="topics-status">
+                <span>
+                  {topicsLoading
+                    ? '正在根据近期论文更新方向…'
+                    : '近期论文中的活跃方向'}
+                </span>
                 <button
-                  className="discovery-card"
-                  key={topic.query}
-                  onClick={() => void search(topic.query)}
+                  className="secondary-button"
+                  disabled={topicsLoading}
+                  onClick={() => setTopicsRefresh((value) => value + 1)}
                 >
-                  <div className="discovery-top">
-                    <span className="discovery-number">0{i + 1}</span>
-                    <ArrowRight size={18} />
-                  </div>
-                  <h3>{topic.name}</h3>
-                  <p>
-                    {
-                      [
-                        '规划、工具使用与长期记忆',
-                        '检索、知识融合与可信生成',
-                        '连接语言、图像与世界',
-                        '从感知、决策到真实行动',
-                      ][i]
-                    }
-                  </p>
-                  <span className="discovery-query">{topic.query}</span>
+                  刷新推荐
                 </button>
-              ))}
-            </div>
+                <p>
+                  arXiv · AI / 语言 / 视觉 / 机器学习 / 机器人 · 近 7 天，最多
+                  100 篇 · 每小时更新
+                </p>
+                {recommendations && (
+                  <p>
+                    本次样本 {recommendations.sampleSize} 篇 · 更新于{' '}
+                    {new Date(recommendations.fetchedAt).toLocaleString(
+                      'zh-CN',
+                    )}
+                  </p>
+                )}
+                {topicsError && (
+                  <p role="alert">
+                    {topicsError}
+                    {topics.length
+                      ? '（仍显示上次推荐）'
+                      : '，你仍可输入方向搜索。'}
+                  </p>
+                )}
+                {!topicsLoading && !topicsError && !topics.length && (
+                  <p>近期样本尚未形成重复话题，请直接搜索感兴趣的方向。</p>
+                )}
+              </div>
+              <div className="discovery-grid">
+                {topics.map((topic, i) => (
+                  <button
+                    className="discovery-card"
+                    key={topic.query}
+                    onClick={() => void search(topic.query)}
+                  >
+                    <div className="discovery-top">
+                      <span className="discovery-number">0{i + 1}</span>
+                      <ArrowRight size={18} />
+                    </div>
+                    <h3>{topic.name}</h3>
+                    <p>近期样本中 {topic.count} 篇论文涉及</p>
+                    <span className="discovery-query">
+                      例如：{topic.example}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </>
           )}
           <footer className="workspace-footer">
             <span>追溯原文，让每一个结论有据可依。</span>
@@ -854,11 +924,124 @@ function Reader({
   >({});
   const [translating, setTranslating] = useState('');
   const [translationError, setTranslationError] = useState('');
-  type ChatMessage = { role: 'user' | 'assistant'; content: string };
+  type ChatMessage = {
+    role: 'user' | 'assistant';
+    content: string;
+    selectedText?: string;
+  };
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [asking, setAsking] = useState(false);
   const [askError, setAskError] = useState('');
+  const [selectedText, setSelectedText] = useState('');
+  const [questionQuote, setQuestionQuote] = useState('');
+  const readerRef = useRef<HTMLElement | null>(null);
+  const selectionRangeRef = useRef<Range | null>(null);
+  const selectionPopupRef = useRef<HTMLDivElement | null>(null);
+  const [selectionPosition, setSelectionPosition] = useState({
+    top: 0,
+    left: 0,
+    visible: false,
+  });
+  const questionRef = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    function captureSelection() {
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed || !selection.rangeCount) return;
+      const range = selection.getRangeAt(0);
+      const root = readerRef.current;
+      const passageAt = (node: Node) =>
+        (node instanceof Element ? node : node.parentElement)?.closest(
+          '[data-selectable-passage]',
+        );
+      if (
+        !root?.contains(range.startContainer) ||
+        !root.contains(range.endContainer)
+      )
+        return;
+      if (!passageAt(range.startContainer) || !passageAt(range.endContainer))
+        return;
+      // Extract only paper text, excluding paragraph controls and headings.
+      const fragments = Array.from(
+        root.querySelectorAll('[data-selectable-passage]'),
+      ).flatMap((element) => {
+        if (!range.intersectsNode(element)) return [];
+        const part = document.createRange();
+        part.selectNodeContents(element);
+        if (element.contains(range.startContainer))
+          part.setStart(range.startContainer, range.startOffset);
+        if (element.contains(range.endContainer))
+          part.setEnd(range.endContainer, range.endOffset);
+        return [part.toString()];
+      });
+      const text = fragments.join('\n\n').trim();
+      if (text) {
+        selectionRangeRef.current = range.cloneRange();
+        setSelectedText(text);
+        setSelectionPosition((position) => ({ ...position, visible: false }));
+      }
+    }
+    document.addEventListener('selectionchange', captureSelection);
+    return () =>
+      document.removeEventListener('selectionchange', captureSelection);
+  }, []);
+  useEffect(() => {
+    const root = readerRef.current;
+    const popup = selectionPopupRef.current;
+    if (!root || !popup || !selectedText || tab === 'assistant') return;
+    function positionPopup() {
+      const range = selectionRangeRef.current;
+      if (!range || !root || !popup) return;
+      const anchor = range.getBoundingClientRect();
+      const bounds = root.getBoundingClientRect();
+      const topEdge = Math.max(0, bounds.top) + 8;
+      const bottomEdge = Math.min(window.innerHeight, bounds.bottom) - 8;
+      const width = popup.offsetWidth;
+      const height = popup.offsetHeight;
+      const left = Math.max(
+        bounds.left + 12,
+        Math.min(
+          anchor.left + anchor.width / 2 - width / 2,
+          bounds.right - width - 12,
+        ),
+      );
+      const above = anchor.top - height - 10;
+      const top =
+        above >= topEdge
+          ? above
+          : Math.max(
+              topEdge,
+              Math.min(anchor.bottom + 10, bottomEdge - height),
+            );
+      setSelectionPosition({
+        top: top - bounds.top + root.scrollTop,
+        left: left - bounds.left + root.scrollLeft,
+        visible: anchor.bottom > topEdge && anchor.top < bottomEdge,
+      });
+    }
+    positionPopup();
+    const observer = new ResizeObserver(positionPopup);
+    observer.observe(popup);
+    observer.observe(root);
+    window.addEventListener('resize', positionPopup);
+    document.addEventListener('scroll', positionPopup, true);
+    function dismiss(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setSelectedText('');
+      }
+    }
+    document.addEventListener('keydown', dismiss, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', positionPopup);
+      document.removeEventListener('scroll', positionPopup, true);
+      document.removeEventListener('keydown', dismiss, true);
+    };
+  }, [selectedText, tab, selectionPosition.visible]);
+  useEffect(() => {
+    if (tab === 'assistant' && questionQuote) questionRef.current?.focus();
+  }, [tab, questionQuote]);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const lifecycle = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -912,10 +1095,17 @@ function Reader({
       return;
     }
     if (!text.trim() || asking) return;
-    const history = messages.map(({ role, content }) => ({ role, content }));
+    const history = messages
+      .filter((message) => message.content)
+      .slice(-30)
+      .map(({ role, content, selectedText }) => ({
+        role,
+        content,
+        selectedText,
+      }));
     setMessages((prev) => [
       ...prev,
-      { role: 'user', content: text },
+      { role: 'user', content: text, selectedText: questionQuote || undefined },
       { role: 'assistant', content: '' },
     ]);
     setDraft('');
@@ -927,6 +1117,7 @@ function Reader({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           question: text,
+          selectedText: questionQuote || undefined,
           messages: history,
           paper,
           sections: content?.sections || [],
@@ -1003,7 +1194,9 @@ function Reader({
             {translations[id] ? '重新翻译' : '译成中文'}
           </button>
         </div>
-        <p className="original-text">{text}</p>
+        <p className="original-text" data-selectable-passage>
+          {text}
+        </p>
         {translations[id] && (
           <div className="translation">
             <span>中文译文 · {translations[id].provider}</span>
@@ -1028,7 +1221,7 @@ function Reader({
     );
   }
   const reader = (
-    <aside className="paper-reader" aria-label="论文阅读面板">
+    <aside ref={readerRef} className="paper-reader" aria-label="论文阅读面板">
       <div className="reader-top">
         <span>
           <BookOpen size={17} />
@@ -1064,6 +1257,7 @@ function Reader({
       <Tabs
         value={tab}
         onValueChange={(v) => {
+          setSelectedText('');
           setTab(v as string);
           if (v === 'full') void loadContent();
         }}
@@ -1076,6 +1270,84 @@ function Reader({
             问论文
           </TabsTrigger>
         </TabsList>
+        {tab !== 'assistant' && selectedText && (
+          <div
+            ref={selectionPopupRef}
+            className="selection-tools selection-popup"
+            role="region"
+            aria-label="选中文字操作"
+            style={{
+              top: selectionPosition.top,
+              left: selectionPosition.left,
+              visibility: selectionPosition.visible ? 'visible' : 'hidden',
+            }}
+          >
+            {selectedText ? (
+              <>
+                <div className="selection-tools-heading">
+                  <span>已选 {selectedText.length} 字符</span>
+                  <button
+                    className="icon-button"
+                    aria-label="清除选中文字"
+                    onClick={() => {
+                      setSelectedText('');
+                      window.getSelection()?.removeAllRanges();
+                    }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+                <blockquote>{selectedText}</blockquote>
+                <div className="selection-actions">
+                  <button
+                    className="secondary-button"
+                    disabled={!!translating || selectedText.length > 8000}
+                    onClick={() =>
+                      void translate(`selection:${selectedText}`, selectedText)
+                    }
+                  >
+                    {translating === `selection:${selectedText}` ? (
+                      <Loader2 size={15} className="spin" />
+                    ) : (
+                      <Languages size={15} />
+                    )}
+                    翻译选中内容
+                  </button>
+                  <button
+                    className="secondary-button"
+                    disabled={selectedText.length > 8000}
+                    onClick={() => {
+                      setQuestionQuote(selectedText);
+                      setTab('assistant');
+                    }}
+                  >
+                    <CircleHelp size={15} />
+                    针对选区提问
+                  </button>
+                </div>
+                {selectedText.length > 8000 && (
+                  <p role="alert">选区过长，请缩小至 8000 字符以内。</p>
+                )}
+                {translations[`selection:${selectedText}`] && (
+                  <div className="translation" aria-live="polite">
+                    <span>
+                      选区译文 ·{' '}
+                      {translations[`selection:${selectedText}`].provider}
+                    </span>
+                    <p>{translations[`selection:${selectedText}`].text}</p>
+                  </div>
+                )}
+                {translationError && (
+                  <p className="inline-error" role="alert">
+                    {translationError}
+                  </p>
+                )}
+              </>
+            ) : (
+              <span>划选原文中的词句，即可翻译或针对选区提问。</span>
+            )}
+          </div>
+        )}
         <TabsContent value="abstract">
           {passage('abstract', 'Abstract / 摘要', paper.abstract)}
         </TabsContent>
@@ -1174,6 +1446,11 @@ function Reader({
               {messages.map((m, index) =>
                 m.role === 'user' ? (
                   <div className="qa-message user" key={index}>
+                    {m.selectedText && (
+                      <blockquote className="message-quote">
+                        {m.selectedText}
+                      </blockquote>
+                    )}
                     {m.content}
                   </div>
                 ) : (
@@ -1197,16 +1474,110 @@ function Reader({
                           remarkPlugins={[remarkGfm]}
                           components={{
                             a: ({ href, children }) => {
-                              const citation =
-                                href?.match(/^#citation-(A|S\d+)$/)?.[1];
+                              const citationMatch = href?.match(
+                                /^#citation-(A|S\d+)(?:\?quote=(.*))?$/,
+                              );
+                              const citation = citationMatch?.[1];
+                              let quote = '';
+                              try {
+                                quote = decodeURIComponent(
+                                  citationMatch?.[2] || '',
+                                );
+                              } catch {
+                                /* Invalid metadata falls back to the paragraph. */
+                              }
+                              const source =
+                                citation === 'A'
+                                  ? {
+                                      heading: 'Abstract / 摘要',
+                                      text: paper.abstract,
+                                    }
+                                  : content?.sections.find(
+                                      (section) => section.id === citation,
+                                    );
+                              const highlight = source
+                                ? citationQuoteRange(source.text, quote)
+                                : null;
                               return citation ? (
-                                <button
-                                  type="button"
-                                  className="citation-link"
-                                  onClick={() => openCitation(citation)}
-                                >
-                                  {children}
-                                </button>
+                                <HoverCard>
+                                  <HoverCardTrigger
+                                    render={<button type="button" />}
+                                    className="citation-link"
+                                    delay={200}
+                                    closeDelay={200}
+                                    aria-label={`查看引用 ${citation} 的原文`}
+                                    onClick={() => openCitation(citation)}
+                                  >
+                                    {children}
+                                  </HoverCardTrigger>
+                                  <HoverCardContent
+                                    side="top"
+                                    align="center"
+                                    sideOffset={8}
+                                    className="citation-preview"
+                                  >
+                                    <div className="citation-preview-heading">
+                                      <span>[{citation}] · 引用原文</span>
+                                      <h4>
+                                        {source?.heading || '原文暂不可用'}
+                                      </h4>
+                                      <small>
+                                        {highlight
+                                          ? '黄色为本处引用的原文句子'
+                                          : '此引用未提供可核对的具体句子，展示段落原文'}
+                                      </small>
+                                    </div>
+                                    <div
+                                      className="citation-preview-text"
+                                      tabIndex={0}
+                                      aria-label={`引用 ${citation} 原文，可滚动阅读`}
+                                      ref={(element) => {
+                                        if (!element) return;
+                                        const mark =
+                                          element.querySelector('mark');
+                                        if (mark)
+                                          element.scrollTop = Math.max(
+                                            0,
+                                            mark.getBoundingClientRect().top -
+                                              element.getBoundingClientRect()
+                                                .top +
+                                              element.scrollTop -
+                                              40,
+                                          );
+                                      }}
+                                    >
+                                      {source && highlight ? (
+                                        <>
+                                          <span className="citation-context">
+                                            {source.text.slice(
+                                              0,
+                                              highlight.start,
+                                            )}
+                                          </span>
+                                          <mark className="citation-highlight">
+                                            {source.text.slice(
+                                              highlight.start,
+                                              highlight.end,
+                                            )}
+                                          </mark>
+                                          <span className="citation-context">
+                                            {source.text.slice(highlight.end)}
+                                          </span>
+                                        </>
+                                      ) : (
+                                        source?.text ||
+                                        '此段原文尚未加载，请到论文正文查看。'
+                                      )}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className="citation-preview-jump"
+                                      onClick={() => openCitation(citation)}
+                                    >
+                                      跳转到原文 <ArrowRight size={14} />
+                                    </button>
+                                  </HoverCardContent>
+                                </HoverCard>
                               ) : (
                                 <a href={href} target="_blank" rel="noreferrer">
                                   {children}
@@ -1225,6 +1596,21 @@ function Reader({
               <div ref={chatEndRef} className="qa-chat-end" />
             </div>
             <div className="qa-footer">
+              {questionQuote && (
+                <div className="selection-tools question-quote">
+                  <div className="selection-tools-heading">
+                    <span>针对以下选区提问 · 可继续追问</span>
+                    <button
+                      className="icon-button"
+                      aria-label="移除提问引用"
+                      onClick={() => setQuestionQuote('')}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                  <blockquote>{questionQuote}</blockquote>
+                </div>
+              )}
               {askError && (
                 <p className="inline-error" role="alert">
                   {askError}
@@ -1238,13 +1624,19 @@ function Reader({
                 }}
               >
                 <textarea
+                  ref={questionRef}
                   aria-label="向论文提问"
-                  placeholder="继续提问…（Enter 发送，Shift+Enter 换行）"
+                  placeholder={
+                    questionQuote
+                      ? '这段话哪里不明白？输入问题…'
+                      : '继续提问…（Enter 发送，Shift+Enter 换行）'
+                  }
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (
                       e.key === 'Enter' &&
+                      !e.nativeEvent.isComposing &&
                       !e.shiftKey &&
                       draft.trim() &&
                       !asking
