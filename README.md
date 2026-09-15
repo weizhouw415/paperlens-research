@@ -8,11 +8,18 @@
 
 ```bash
 npm install
+cp .env.example .env
 npm run dev
 ```
 
-打开终端输出的本地地址。基本搜索、阅读、翻译无需模型密钥。点击右上角「模型设置」，选择 DeepSeek 或火山方舟 Coding Plan，填写对应 API Key，启用模型检索规划、学术翻译和论文问答。密钥只存在当前页面内存，刷新会清除，不写入浏览器存储、数据库或源码。
+打开终端输出的本地地址。基本搜索、阅读、翻译无需模型密钥。在本地开发页面点击右上角「模型设置」，选择服务商、输入 API Key 并点击保存。开发服务会将 Key 写入项目根目录的 `.env` 并自动重新加载；页面只显示是否已配置，不回显已保存的密钥。也可以手动编辑 `.env`。浏览器只保存服务商、模型和接口地址等偏好；旧版本浏览器中保存的密钥会在打开新版页面后清除。
 
+- DeepSeek：`DEEPSEEK_API_KEY`
+- 火山方舟 Coding Plan：`VOLCENGINE_CODING_PLAN_API_KEY`
+- 自定义 OpenAI 兼容服务：`CUSTOM_API_KEY`、`CUSTOM_BASE_URL`、`CUSTOM_MODEL`。服务端密钥始终绑定这里的地址。
+- 豆包联网搜索：`DOUBAO_SEARCH_API_KEY`
+
+`.env` 已被 Git 忽略，请勿使用 `VITE_` 或 `NEXT_PUBLIC_` 前缀存储密钥。现有 `.env.local` 仍由运行工具兼容加载，同名配置会覆盖 `.env`；建议统一在 `.env` 中管理。页面写入 `.env` 的功能只在本机 `npm run dev` 中提供；构建后的本地启动使用 `npm start`，此时需手动编辑 `.env`。
 ```bash
 npm run typecheck
 npm test
@@ -59,12 +66,14 @@ flowchart LR
 
 四个接口均为同源 JSON POST，请求和响应不缓存到 HTTP 中间层：
 
-- `/api/search`：`{query, source?, sort, period, start, config?, doubaoApiKey?}`。`source` 为 `arxiv`（默认）或 `doubao`；豆包密钥可在页面“模型设置”中配置，也可由服务器环境变量 `DOUBAO_SEARCH_API_KEY` 提供，网页结果会复用阅读、翻译、问答面板。
+- `/api/search`：`{query, source?, sort, period, start, config?, doubaoApiKey?}`。`source` 为 `arxiv`（默认）或 `doubao`；豆包密钥由服务器环境变量 `DOUBAO_SEARCH_API_KEY` 提供，网页结果会复用阅读、翻译、问答面板。
 - `/api/paper`：`{id}`。返回文本段落、来源、是否有 HTML 以及是否截断。
 - `/api/translate`：`{text, config?}`。返回译文和服务提供方。
 - `/api/assist`：`{question, paper, sections, config}`。返回中文回答和发送给模型的段落编号。
 
-`config` 格式为 `{provider?, apiKey, model}`。默认服务商 `deepseek`、模型 `deepseek-v4-flash`；选择 `volcengine-coding-plan` 时默认模型为 `ark-code-latest`，调用固定的 `https://ark.cn-beijing.volces.com/api/coding/v3/chat/completions`。旧请求省略 `provider` 时仍使用 DeepSeek。模型密钥只用于该请求，不在服务器持久化；上游报错不会原样返回，以免泄露内部内容。
+`GET /api/settings` 仅返回各服务商的配置状态、模型与自定义地址，不返回密钥。本地开发服务额外提供仅限回环地址、同源请求的 `POST /api/local-credentials`，用于从页面更新 `.env`。
+
+`config` 格式为 `{provider?, model?, baseUrl?}`。默认服务商 `deepseek`、模型 `deepseek-v4-flash`；选择 `volcengine-coding-plan` 时默认模型为 `ark-code-latest`，调用固定的 `https://ark.cn-beijing.volces.com/api/coding/v3/chat/completions`。旧请求省略 `provider` 时仍使用 DeepSeek。服务端优先使用 `.env` 密钥；兼容旧 API 客户端临时传入 `apiKey` / `doubaoApiKey`（仅在服务端未配置时使用，不持久化）。浏览器不再发送密钥；上游报错不会原样返回，以免泄露内部内容。
 
 ## 当前边界
 
@@ -73,7 +82,7 @@ flowchart LR
 - 为控制资源，正文最多约 10 万字符，较长内容会标明截断；问答按问题选取约 2 万字符的正文证据。并不宣称模型已读完整论文。
 - MyMemory 有服务额度及网络延迟，基础翻译质量不等同于学术模型翻译。超时、额度用完及模型余额不足会明确提示。
 - 连接模型会把当前问题和相关论文文本发送至当前选择的 DeepSeek 或火山方舟；基础翻译发送至 MyMemory。第三方服务按其条款处理请求。
-- 检索记录、阅读状态与模型配置均为当前页面会话；没有跨设备同步、订阅、自动定时调研或长期记忆。
+- 检索记录与阅读状态为当前页面会话，模型偏好保存在浏览器，密钥保存在服务端本地 `.env`；没有跨设备同步、订阅、自动定时调研或长期记忆。
 - arXiv 请求串行化和缓存在单个 Worker 实例内，多实例全局限流可在扩展时用队列/Durable Object 实现。初版面向个人私有使用。
 - 当前问答是单次问题调用，支持在同一论文上反复提问；不会把上一次问答自动作为新问题上下文。
 
@@ -95,6 +104,6 @@ flowchart LR
 
 ## 火山方舟 Coding Plan
 
-在「模型设置 → 模型服务商」选择「火山方舟 Coding Plan」，输入该套餐的 API Key。默认 `ark-code-latest` 跟随方舟控制台所选模型，也可填写套餐支持的模型名称。接口地址自动配置且只读，始终使用 `/api/coding/v3`，不会自动回退到按量计费的 `/api/v3`。套餐额度及适用范围请以火山方舟官方规则为准。
+在「模型设置 → 模型服务商」选择「火山方舟 Coding Plan」，在 `.env` 的 `VOLCENGINE_CODING_PLAN_API_KEY` 中配置该套餐密钥并重启服务。默认 `ark-code-latest` 跟随方舟控制台所选模型，也可填写套餐支持的模型名称。接口地址自动配置且只读，始终使用 `/api/coding/v3`，不会自动回退到按量计费的 `/api/v3`。套餐额度及适用范围请以火山方舟官方规则为准。
 
-切换服务商会清除当前 Key 并恢复新服务商的默认模型。研究方向解析、学术翻译和论文问答共用所选服务商。翻译结果会保留实际服务商标记，之后切换服务商不会修改已有译文的来源。
+切换服务商会使用该服务商的服务端密钥并恢复默认模型。研究方向解析、学术翻译和论文问答共用所选服务商。翻译结果会保留实际服务商标记，之后切换服务商不会修改已有译文的来源。

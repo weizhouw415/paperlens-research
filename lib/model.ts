@@ -1,13 +1,16 @@
 import { AppError, limitedText, remote } from './http.ts';
 import type { ModelConfig, ModelProvider } from './types.ts';
-import { getModelProvider, switchModelProvider } from './model-providers.ts';
+import { serverModelConfig } from './server-config.ts';
+import { getModelProvider } from './model-providers.ts';
 
 const PROVIDERS = ['deepseek', 'volcengine-coding-plan', 'custom'] as const;
 const BASE_URL_RE = /^https?:\/\/[a-zA-Z0-9._~:/?#@!$&'()*+,\-;=%[\]]{1,500}$/i;
 
 export function modelConfig(raw: unknown): ModelConfig {
-  if (!raw || typeof raw !== 'object') return switchModelProvider('deepseek');
-  const c = raw as Record<string, unknown>;
+  const c = (raw && typeof raw === 'object' ? raw : {}) as Record<
+    string,
+    unknown
+  >;
   if (
     c.apiKey !== undefined &&
     (typeof c.apiKey !== 'string' ||
@@ -19,21 +22,26 @@ export function modelConfig(raw: unknown): ModelConfig {
   if (!(PROVIDERS as readonly string[]).includes(rawProvider))
     throw new AppError('不支持的模型服务商。');
   const provider = rawProvider;
+  const stored = serverModelConfig(provider);
   const baseUrl =
     provider === 'custom'
-      ? String(c.baseUrl || '').trim()
+      ? stored.apiKey
+        ? stored.baseUrl || ''
+        : typeof c.baseUrl === 'string'
+          ? c.baseUrl.trim()
+          : stored.baseUrl || ''
       : getModelProvider(provider).baseUrl;
   if (provider === 'custom' && !BASE_URL_RE.test(baseUrl))
     throw new AppError('自定义接口地址格式有误，需为 http(s) 网址。');
   const model =
     typeof c.model === 'string' && c.model.trim()
       ? c.model.trim()
-      : getModelProvider(provider).defaultModel;
+      : stored.model;
   if (typeof model !== 'string' || !/^[a-zA-Z0-9_.:/-]{1,100}$/.test(model))
     throw new AppError('模型名称格式有误。');
   return {
     provider,
-    apiKey: String(c.apiKey || '').trim(),
+    apiKey: stored.apiKey || String(c.apiKey || '').trim(),
     model,
     ...(provider === 'custom' ? { baseUrl } : {}),
   };
@@ -92,7 +100,10 @@ export async function complete(
   config = modelConfig(config);
   const provider = getModelProvider(config.provider);
   if (!config.apiKey)
-    throw new AppError(`请先在模型设置中输入 ${provider.keyLabel}。`, 401);
+    throw new AppError(
+      `请先在本地 .env 中配置 ${provider.keyLabel} 并重启服务。`,
+      401,
+    );
   const baseUrl = config.baseUrl || provider.baseUrl;
   if (!/^https?:\/\/.+/.test(baseUrl))
     throw new AppError('自定义接口地址格式有误，需为 http(s) 网址。', 400);
@@ -133,7 +144,10 @@ export async function streamComplete(
   config = modelConfig(config);
   const provider = getModelProvider(config.provider);
   if (!config.apiKey)
-    throw new AppError(`请先在模型设置中输入 ${provider.keyLabel}。`, 401);
+    throw new AppError(
+      `请先在本地 .env 中配置 ${provider.keyLabel} 并重启服务。`,
+      401,
+    );
   const baseUrl = config.baseUrl || provider.baseUrl;
   if (!/^https?:\/\/.+/.test(baseUrl))
     throw new AppError('自定义接口地址格式有误，需为 http(s) 网址。', 400);

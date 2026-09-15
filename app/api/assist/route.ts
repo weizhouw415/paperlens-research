@@ -13,7 +13,10 @@ export async function POST(request: Request) {
         : string(input.selectedText, '选中内容', 8000);
     const config = modelConfig(input.config);
     if (!config.apiKey)
-      throw new AppError('请先在模型设置中输入所选服务商的 API Key。', 401);
+      throw new AppError(
+        '请先在本地 .env 中配置所选服务商的 API Key 并重启服务。',
+        401,
+      );
     const paper = input.paper as Record<string, unknown> | undefined;
     if (
       !paper ||

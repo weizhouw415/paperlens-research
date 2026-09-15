@@ -13,6 +13,14 @@ import {
 import { webContent } from '../lib/web-content.ts';
 import { recommendTopics } from '../lib/topics.ts';
 import type { Paper } from '../lib/types.ts';
+import { mkdtemp, readFile, stat, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { parseEnv } from 'node:util';
+import {
+  parseCredentialUpdate,
+  saveCredential,
+} from '../lib/local-env-file.ts';
 
 test('Recommendations derive from current titles, count unique papers, and have no static fallback', () => {
   const paper = (id: string, title: string) => ({ id, title }) as Paper;
@@ -384,5 +392,117 @@ test('Coding Plan quota errors stay actionable and do not fall back to a paid en
     assert.equal(calls, 1);
   } finally {
     globalThis.fetch = original;
+  }
+});
+
+void test('Server environment keys stay private and custom credentials are bound to their configured endpoint', async () => {
+  const { publicServerConfig, doubaoKey } =
+    await import('../lib/server-config.ts');
+  const values = {
+    DEEPSEEK_API_KEY: 'server-deepseek-secret',
+    VOLCENGINE_CODING_PLAN_API_KEY: 'server-plan-secret',
+    CUSTOM_API_KEY: 'server-custom-secret',
+    CUSTOM_BASE_URL: 'https://configured.example/v1',
+    CUSTOM_MODEL: 'custom-model',
+    DOUBAO_SEARCH_API_KEY: 'server-search-secret',
+  };
+  const previous = Object.fromEntries(
+    Object.keys(values).map((name) => [name, process.env[name]]),
+  );
+  Object.assign(process.env, values);
+  try {
+    assert.equal(modelConfig(undefined).apiKey, values.DEEPSEEK_API_KEY);
+    assert.equal(
+      modelConfig({
+        provider: 'volcengine-coding-plan',
+        apiKey: 'old-browser-key',
+      }).apiKey,
+      values.VOLCENGINE_CODING_PLAN_API_KEY,
+    );
+    const custom = modelConfig({
+      provider: 'custom',
+      baseUrl: 'https://untrusted.example/v1',
+    });
+    assert.equal(custom.baseUrl, values.CUSTOM_BASE_URL);
+    assert.equal(custom.model, values.CUSTOM_MODEL);
+    assert.equal(custom.apiKey, values.CUSTOM_API_KEY);
+    assert.equal(doubaoKey(), values.DOUBAO_SEARCH_API_KEY);
+    const status = publicServerConfig();
+    for (const secret of Object.entries(values)
+      .filter(([name]) => name.endsWith('API_KEY'))
+      .map(([, value]) => value)) {
+      assert.ok(!JSON.stringify(status).includes(secret));
+    }
+    assert.equal(status.providers.deepseek.hasApiKey, true);
+    assert.equal(status.doubaoConfigured, true);
+    process.env.CUSTOM_BASE_URL = '';
+    assert.throws(
+      () =>
+        modelConfig({
+          provider: 'custom',
+          baseUrl: 'https://untrusted.example/v1',
+        }),
+      /地址/,
+    );
+    process.env.DEEPSEEK_API_KEY = 'bad\r\nheader';
+    assert.throws(() => modelConfig(undefined), /密钥格式/);
+    process.env.DEEPSEEK_API_KEY = '';
+    assert.equal(publicServerConfig().providers.deepseek.hasApiKey, false);
+    assert.equal(modelConfig(undefined).apiKey, '');
+  } finally {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
+void test('Local credential save updates only the selected .env entries and rejects unsafe destinations', async () => {
+  const directory = await mkdtemp(
+    path.join(tmpdir(), 'paperlens-credentials-'),
+  );
+  const envPath = path.join(directory, '.env');
+  try {
+    const custom = parseCredentialUpdate({
+      target: 'custom',
+      apiKey: 'key with spaces',
+      baseUrl: 'https://model.example/v1/',
+      model: 'research-model',
+    });
+    await saveCredential(envPath, custom);
+    await saveCredential(
+      envPath,
+      parseCredentialUpdate({ target: 'deepseek', apiKey: 'deepseek-secret' }),
+    );
+    let values = parseEnv(await readFile(envPath, 'utf8'));
+    assert.equal(values.CUSTOM_API_KEY, 'key with spaces');
+    assert.equal(values.CUSTOM_BASE_URL, 'https://model.example/v1');
+    assert.equal(values.CUSTOM_MODEL, 'research-model');
+    assert.equal(values.DEEPSEEK_API_KEY, 'deepseek-secret');
+    assert.equal((await stat(envPath)).mode & 0o777, 0o600);
+    await saveCredential(
+      envPath,
+      parseCredentialUpdate({ target: 'deepseek', clear: true }),
+    );
+    values = parseEnv(await readFile(envPath, 'utf8'));
+    assert.equal(values.DEEPSEEK_API_KEY, '');
+    assert.equal(values.CUSTOM_API_KEY, 'key with spaces');
+    assert.throws(
+      () =>
+        parseCredentialUpdate({
+          target: 'custom',
+          apiKey: 'secret',
+          baseUrl: 'https://evil.example/v1?token=x',
+          model: 'm',
+        }),
+      /接口地址/,
+    );
+    assert.throws(
+      () =>
+        parseCredentialUpdate({ target: 'deepseek', apiKey: 'bad\nheader' }),
+      /API Key/,
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 });

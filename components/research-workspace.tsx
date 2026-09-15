@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
@@ -78,7 +78,7 @@ function loadStoredConfig(): ModelConfig {
         ? saved.provider
         : 'deepseek';
     const config = switchModelProvider(provider);
-    config.apiKey = typeof saved.apiKey === 'string' ? saved.apiKey : '';
+
     const model = typeof saved.model === 'string' ? saved.model.trim() : '';
     if (model) config.model = model;
     if (
@@ -182,41 +182,135 @@ export default function ResearchWorkspace() {
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<Paper | null>(null);
   const [settings, setSettings] = useState(false);
-  // 初始都用默认配置渲染，保证服务端与客户端首帧 HTML 一致（避免水合不匹配）；
-  // 挂载后再从浏览器本地存储恢复上次保存的密钥、模型与接口地址。
-  const [config, setConfig] = useState<ModelConfig>(() =>
+  // 浏览器仅保存服务商、模型名称等非敏感偏好。
+  const [preferences, setConfig] = useState<ModelConfig>(() =>
     switchModelProvider('deepseek'),
   );
-  const [doubaoApiKey, setDoubaoApiKey] = useState('');
+  const [configLoaded, setConfigLoaded] = useState(false);
+  const [serverSettings, setServerSettings] = useState<{
+    providers: Record<
+      ModelProvider,
+      { model: string; baseUrl?: string; hasApiKey: boolean }
+    >;
+    doubaoConfigured: boolean;
+  } | null>(null);
+  const [settingsError, setSettingsError] = useState('');
+  const [modelKeyDraft, setModelKeyDraft] = useState('');
+  const [doubaoKeyDraft, setDoubaoKeyDraft] = useState('');
+  const [savingKey, setSavingKey] = useState(false);
+  const [keyMessage, setKeyMessage] = useState('');
+
+  const config = useMemo(() => {
+    const stored =
+      serverSettings?.providers[preferences.provider || 'deepseek'];
+    return {
+      ...preferences,
+      model: preferences.model || stored?.model || '',
+      ...(preferences.provider === 'custom' && stored?.hasApiKey
+        ? { baseUrl: preferences.baseUrl || stored.baseUrl || '' }
+        : {}),
+      hasApiKey: stored?.hasApiKey || false,
+    };
+  }, [preferences, serverSettings]);
   const provider = getModelProvider(config.provider);
   const [history, setHistory] = useState<string[]>([]);
   const searchAbort = useRef<AbortController | null>(null);
   const latestSearch = useRef(0);
 
-  // 首帧都用默认配置渲染以保证水合一致；挂载后从本地存储恢复。
-  // setConfig 会触发的下一次渲染中，下一条持久化 effect 再把恢复后的配置写回本地存储。
   useEffect(() => {
     setConfig(loadStoredConfig());
-    setDoubaoApiKey(localStorage.getItem(DOUBAO_KEY_STORAGE_KEY) || '');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    try {
+      localStorage.removeItem(DOUBAO_KEY_STORAGE_KEY);
+    } catch {
+      /* 浏览器存储可能不可用 */
+    }
+    setConfigLoaded(true);
   }, []);
 
-  // 配置每次变化（输入密钥、切换服务商、改模型/接口地址、清除密钥）都自动持久化。
   useEffect(() => {
+    if (!configLoaded) return;
     try {
-      localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(config));
+      const { provider, model, baseUrl } = preferences;
+      localStorage.setItem(
+        CONFIG_STORAGE_KEY,
+        JSON.stringify({ provider, model, baseUrl }),
+      );
     } catch {
-      /* 本地存储不可用时静默降级 */
+      /* 浏览器存储可能不可用 */
     }
-  }, [config]);
+  }, [preferences, configLoaded]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/settings', { cache: 'no-store', signal: controller.signal })
+      .then(async (response) => {
+        const data = (await response.json()) as NonNullable<
+          typeof serverSettings
+        > & { error?: string };
+        if (!response.ok) throw new Error(data.error || '无法读取服务端配置。');
+        setServerSettings(data);
+        setSettingsError('');
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setSettingsError(error.message);
+      });
+    return () => controller.abort();
+  }, [settings]);
+
+  async function saveKey(target: ModelProvider | 'doubao', clear = false) {
+    setSavingKey(true);
+    setKeyMessage('');
     try {
-      localStorage.setItem(DOUBAO_KEY_STORAGE_KEY, doubaoApiKey);
-    } catch {
-      /* 本地存储不可用时静默降级 */
+      const response = await fetch('/api/local-credentials', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          target,
+          clear,
+          apiKey: clear
+            ? undefined
+            : target === 'doubao'
+              ? doubaoKeyDraft
+              : modelKeyDraft,
+          ...(target === 'custom' && !clear
+            ? { baseUrl: config.baseUrl, model: config.model }
+            : {}),
+        }),
+      });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(data.error || '保存失败。');
+      if (target === 'doubao') setDoubaoKeyDraft('');
+      else setModelKeyDraft('');
+      setKeyMessage(clear ? '密钥已清除。' : '密钥已保存到本地 .env。');
+      // Vite restarts its Worker after .env changes. Refresh public status once it is ready.
+      for (let attempt = 0; attempt < 6; attempt++) {
+        await new Promise((resolve) => window.setTimeout(resolve, 500));
+        try {
+          const statusResponse = await fetch('/api/settings', {
+            cache: 'no-store',
+          });
+          if (!statusResponse.ok) continue;
+          const status = (await statusResponse.json()) as NonNullable<
+            typeof serverSettings
+          >;
+          const configured =
+            target === 'doubao'
+              ? status.doubaoConfigured
+              : status.providers[target].hasApiKey;
+          if (configured === !clear) {
+            setServerSettings(status);
+            break;
+          }
+        } catch {
+          /* Worker is restarting */
+        }
+      }
+    } catch (error) {
+      setKeyMessage(error instanceof Error ? error.message : '保存失败。');
+    } finally {
+      setSavingKey(false);
     }
-  }, [doubaoApiKey]);
+  }
 
   const search = useCallback(
     async (text: string, start = 0) => {
@@ -242,7 +336,6 @@ export default function ResearchWorkspace() {
             start,
             config,
             source,
-            doubaoApiKey: source === 'doubao' ? doubaoApiKey : undefined,
           },
           ctrl.signal,
         );
@@ -268,7 +361,7 @@ export default function ResearchWorkspace() {
         if (id === latestSearch.current) setLoading(false);
       }
     },
-    [sort, period, config, source, doubaoApiKey],
+    [sort, period, config, source],
   );
 
   useEffect(() => () => searchAbort.current?.abort(), []);
@@ -306,7 +399,7 @@ export default function ResearchWorkspace() {
         <button className="settings-button" onClick={() => setSettings(true)}>
           <Settings2 size={17} />
           <span>模型设置</span>
-          {config.apiKey && <span className="live-dot" />}
+          {config.hasApiKey && <span className="live-dot" />}
         </button>
       </header>
       <SidebarProvider className="workspace">
@@ -779,6 +872,8 @@ export default function ResearchWorkspace() {
               onValueChange={(value) => {
                 if (value && value !== (config.provider || 'deepseek'))
                   setConfig(switchModelProvider(value as ModelProvider));
+                setModelKeyDraft('');
+                setKeyMessage('');
               }}
             >
               <SelectTrigger
@@ -796,16 +891,47 @@ export default function ResearchWorkspace() {
               </SelectContent>
             </Select>
           </div>
+          <output className="config-note">
+            {provider.keyLabel}：
+            {config.hasApiKey ? '已在服务端配置' : '未配置'}
+          </output>
+          {settingsError && <p role="alert">{settingsError}</p>}
           <label className="field-label">
             {provider.keyLabel}
             <input
               type="password"
-              autoComplete="off"
-              value={config.apiKey}
-              onChange={(e) => setConfig({ ...config, apiKey: e.target.value })}
-              placeholder={`输入 ${provider.keyLabel}`}
+              autoComplete="new-password"
+              value={modelKeyDraft}
+              onChange={(event) => setModelKeyDraft(event.target.value)}
+              placeholder={
+                config.hasApiKey
+                  ? '输入新 Key 以替换当前密钥'
+                  : `输入 ${provider.keyLabel}`
+              }
+              maxLength={500}
             />
           </label>
+          <div className="dialog-actions">
+            {config.hasApiKey && (
+              <button
+                className="secondary-button"
+                disabled={savingKey}
+                onClick={() =>
+                  void saveKey(config.provider || 'deepseek', true)
+                }
+              >
+                清除当前 Key
+              </button>
+            )}
+            <button
+              className="secondary-button"
+              disabled={savingKey || !modelKeyDraft.trim()}
+              onClick={() => void saveKey(config.provider || 'deepseek')}
+            >
+              保存模型 Key 到 .env
+            </button>
+          </div>
+
           <label className="field-label">
             模型名称
             <input
@@ -844,23 +970,53 @@ export default function ResearchWorkspace() {
             </label>
           )}
           <p className="config-note">
-            密钥仅保存在你本机的浏览器本地存储中，刷新或重新打开页面会自动加载，不会上传到任何服务器。模型功能会把相关文本通过本服务发送给
-            {provider.label}，费用或额度由所选服务商计算。
+            页面填写的密钥会保存到运行服务的本机 .env；浏览器不会持久保存密钥。
+            模型功能会把相关文本发送给{provider.label}，费用或额度由服务商计算。
           </p>
+          <output className="config-note">
+            豆包联网搜索：
+            {serverSettings?.doubaoConfigured ? '已在服务端配置' : '未配置'}。
+            使用 .env 中的 DOUBAO_SEARCH_API_KEY，与阅读模型密钥独立。
+          </output>
           <label className="field-label">
-            豆包联网搜索 API Key
+            豆包搜索 API Key
             <input
               type="password"
-              autoComplete="off"
-              value={doubaoApiKey}
-              onChange={(e) => setDoubaoApiKey(e.target.value)}
-              placeholder="输入豆包搜索 API Key"
+              autoComplete="new-password"
+              value={doubaoKeyDraft}
+              onChange={(event) => setDoubaoKeyDraft(event.target.value)}
+              placeholder={
+                serverSettings?.doubaoConfigured
+                  ? '输入新 Key 以替换当前密钥'
+                  : '输入豆包搜索 API Key'
+              }
               maxLength={500}
             />
-            <span className="model-hint">
-              独立用于“豆包联网”搜索模式，与上方阅读模型密钥互不影响。
-            </span>
           </label>
+          <div className="dialog-actions">
+            {serverSettings?.doubaoConfigured && (
+              <button
+                className="secondary-button"
+                disabled={savingKey}
+                onClick={() => void saveKey('doubao', true)}
+              >
+                清除豆包 Key
+              </button>
+            )}
+            <button
+              className="secondary-button"
+              disabled={savingKey || !doubaoKeyDraft.trim()}
+              onClick={() => void saveKey('doubao')}
+            >
+              保存豆包 Key 到 .env
+            </button>
+          </div>
+          {keyMessage && (
+            <p className="config-note" role="alert">
+              {keyMessage}
+            </p>
+          )}
+
           <a
             className="inline-link"
             href="https://console.volcengine.com/search-infinity/api-key"
@@ -880,15 +1036,6 @@ export default function ResearchWorkspace() {
             </a>
           )}
           <div className="dialog-actions">
-            <button
-              className="secondary-button"
-              onClick={() => {
-                setConfig({ ...config, apiKey: '' });
-                setSettings(false);
-              }}
-            >
-              清除密钥
-            </button>
             <button
               className="primary-button"
               onClick={() => setSettings(false)}
@@ -1090,7 +1237,7 @@ function Reader({
     }
   }
   async function ask(text: string) {
-    if (!config.apiKey) {
+    if (!config.hasApiKey) {
       openSettings();
       return;
     }
@@ -1409,7 +1556,7 @@ function Reader({
                 ? '摘要 + 已加载正文（按问题选段）'
                 : '论文摘要'}
             </div>
-            {!config.apiKey && (
+            {!config.hasApiKey && (
               <button className="connect-model" onClick={openSettings}>
                 <Settings2 size={18} />
                 <span>
@@ -1671,7 +1818,7 @@ function Reader({
       )}
       <div className="reader-footnote">
         <Languages size={14} />
-        {config.apiKey
+        {config.hasApiKey
           ? `学术翻译服务：${getModelProvider(config.provider).label}`
           : '基础翻译由 MyMemory 提供，有每日额度；论文文本会发送至该服务。'}
         <span>机器翻译，请结合原文阅读。</span>

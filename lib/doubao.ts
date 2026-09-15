@@ -1,13 +1,9 @@
+import { doubaoKey } from './server-config.ts';
 import { AppError, remote } from './http';
 import type { Paper, SearchResult } from './types';
 import { webContent } from './web-content';
 
 const ENDPOINT = 'https://open.feedcoopapi.com/search_api/web_search';
-const key = (requestKey?: string) =>
-  requestKey?.trim() ||
-  process.env.DOUBAO_SEARCH_API_KEY?.trim() ||
-  process.env.DOUBAO_API_KEY?.trim() ||
-  '';
 const text = (v: unknown) =>
   typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
 const idFor = (url: string, i: number) =>
@@ -18,9 +14,12 @@ export async function searchDoubao(
   signal?: AbortSignal,
   requestKey?: string,
 ): Promise<SearchResult> {
-  const apiKey = key(requestKey);
+  const apiKey = doubaoKey() || requestKey?.trim() || '';
   if (!apiKey)
-    throw new AppError('请先在模型设置中填写豆包搜索 API Key。', 401);
+    throw new AppError(
+      '请先在本地 .env 中配置 DOUBAO_SEARCH_API_KEY 并重启服务。',
+      401,
+    );
   const response = await remote(
     ENDPOINT,
     {

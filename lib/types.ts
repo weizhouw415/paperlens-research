@@ -34,6 +34,7 @@ export type ModelProvider = 'deepseek' | 'volcengine-coding-plan' | 'custom';
 export type ModelConfig = {
   provider?: ModelProvider;
   apiKey: string;
+  hasApiKey?: boolean;
   model: string;
   baseUrl?: string;
 };
